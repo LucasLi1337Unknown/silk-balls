@@ -2202,6 +2202,7 @@ function renderComments(pid){
 }
 
 function renderSharedComments(pid, section){
+  if(pid === 'home') pid = 'cn';
   commentElement(section, 'h3', '💬 港口共享留言');
   const list = commentElement(section, 'div', '正在加载留言…', 'empty');
   const refresh = commentElement(section, 'button', '刷新留言');
@@ -2273,7 +2274,7 @@ function renderCommentSignIn(pid, composer, client){
         return;
       }
       password.value = '';
-      if(data.session && composer.isConnected) renderComments(pid);
+      if(data.session && composer.isConnected) renderComments(currentPort.country.id);
       else status.textContent = '请查收验证邮件，完成验证后回到这里登录。';
     } catch(e) {
       status.textContent = '连接失败，请稍后重试。';
@@ -2297,7 +2298,7 @@ function renderSharedComposer(pid, list, composer, client){
   logout.onclick = async ()=>{
     const { error } = await client.auth.signOut({ scope:'local' });
     if(error) status.textContent = '退出失败，请重试。';
-    else if(composer.isConnected) renderComments(pid);
+    else if(composer.isConnected) renderComments(currentPort.country.id);
   };
   post.onclick = async ()=>{
     const name = displayName.value.trim();
