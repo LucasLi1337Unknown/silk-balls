@@ -190,12 +190,13 @@
 <!-- 账号登录 / 注册弹窗 -->
 <div id="authModal" class="hidden">
   <div class="panel auth-panel">
-    <h2 id="authTitle">👤 登录 / 注册</h2>
+    <h2 id="authTitle">👤 游戏账号</h2>
     <div class="authForm">
-      <label>用户名</label>
-      <input id="authUser" type="text" maxlength="16" placeholder="3-16 位字母或汉字">
-      <label>密码</label>
-      <input id="authPass" type="password" maxlength="32" placeholder="至少 4 位">
+      <p class="empty">用游戏用户名和密码登录或注册，无需邮箱。</p>
+      <label for="authUser">游戏用户名</label>
+      <input id="authUser" type="text" maxlength="16" placeholder="3–16 位字母、汉字、数字或下划线" autocomplete="username" autocapitalize="off" spellcheck="false">
+      <label for="authPass">游戏密码</label>
+      <input id="authPass" type="password" maxlength="32" placeholder="至少 4 位" autocomplete="current-password">
       <div class="rowBtns">
         <button id="authLogin">登录</button>
         <button id="authRegister" class="gold">注册新账号</button>
@@ -2150,7 +2151,7 @@ function renderComments(pid){
   loadSharedComments(pid, list);
 
   if(!currentUser){
-    const signIn = commentElement(section, 'button', '登录游戏后发表');
+    const signIn = commentElement(section, 'button', '用游戏用户名登录后发表');
     signIn.onclick = openAuth;
     return;
   }
