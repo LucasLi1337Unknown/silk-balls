@@ -63,6 +63,9 @@
   /* 账号 / 评论 */
   #accountChip { pointer-events:auto; cursor:pointer; }
   #aimChip { pointer-events:auto; cursor:pointer; }
+  #sailingMode { pointer-events:auto; cursor:pointer; }
+  #sailingMode[aria-pressed="true"] { border-color:#56dabe; color:#abffeb; }
+  #multiplayerStart { padding:12px 18px; margin-top:8px; }
   .auth-panel { width:min(420px,92vw); }
   .authForm label { display:block; font-size:13px; color:#9fcbe0; margin:10px 0 4px; }
   .authForm input { width:100%; padding:9px 12px; border-radius:8px; border:1px solid rgba(120,200,255,.35); background:rgba(255,255,255,.08); color:#eaf6ff; font-family:inherit; font-size:14px; }
@@ -125,6 +128,7 @@
   <div class="chip">🚩 旗帜 <b id="hudFlags">0</b></div>
   <div class="chip" id="accountChip">👤 <span id="accountLabel">未登录</span></div>
   <div class="chip" id="aimChip">🎯 <span id="aimLabel">手动瞄准</span></div>
+  <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置">👥 多人航行</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -221,7 +225,8 @@
       🏝️ <b>无人岛</b>：海域中散布无名荒岛，可能藏有宝箱；在母港购置旗帜即可殖民，殖民地可半价补给货物并免费休整。<br>
       🏆 <b>目标</b>：发现全部 24 个港口，并与更多国家建立友好联系。
     </div>
-    <button id="startBtn">扬帆起航 ⛵</button>
+    <button id="startBtn">单人起航 ⛵</button>
+    <button id="multiplayerStart">多人起航 👥</button>
   </div>
 </div>
 
@@ -669,11 +674,17 @@ function init(){
     camDist = Math.max(6, Math.min(28, camDist + e.deltaY*0.02));
   }, { passive:false });
 
-  document.getElementById('startBtn').addEventListener('click', ()=>{
+  function startVoyage(){
     document.getElementById('overlay').classList.add('hidden');
     started = true;
     toast('🌊 从广州出发，沿海南下探索吧！');
+  }
+  document.getElementById('startBtn').addEventListener('click', startVoyage);
+  document.getElementById('multiplayerStart').addEventListener('click', ()=>{
+    startVoyage();
+    toggleMultiplayer();
   });
+  document.getElementById('sailingMode').addEventListener('click', toggleMultiplayer);
 
   document.getElementById('accountChip').addEventListener('click', ()=>{ currentUser ? logoutUser() : openAuth(); });
   document.getElementById('aimChip').addEventListener('click', toggleAim);
@@ -869,7 +880,7 @@ function setBallDiscovered(node){
 }
 
 /* ---------- 船 ---------- */
-function createShip(){
+function createShip(remote = false){
   const g = new THREE.Group();
   // 船体
   const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 4.2), new THREE.MeshStandardMaterial({ color:0x6b4226, roughness:0.8 }));
@@ -883,8 +894,9 @@ function createShip(){
   // 桅杆 + 帆
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,3.2), new THREE.MeshStandardMaterial({ color:0x5a3a20 }));
   mast.position.y = 2.3; g.add(mast);
-  const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.2), new THREE.MeshStandardMaterial({ color:0xf5efe0, side:THREE.DoubleSide }));
+  const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.2), new THREE.MeshStandardMaterial({ color:remote ? 0x56dabe : 0xf5efe0, side:THREE.DoubleSide }));
   sail.position.set(0, 2.4, 0.1); g.add(sail);
+  if(remote) return g;
   // 中国球立在船上
   const china = createBall('cn', 0.9, true, 'calm');
   china.position.y = 1.7;
@@ -1417,6 +1429,7 @@ function animate(){
     window.__errs.push((e && e.message) || String(e));
   }
 
+  animateOnlineBoats(dt, t);
   renderer.render(scene, camera);
   drawMinimap();
 }
@@ -2066,7 +2079,13 @@ function refreshAccountUI(){
   else { label.textContent='未登录'; chip.title='点击登录 / 注册'; }
 }
 function openAuth(){ document.getElementById('authMsg').textContent=''; document.getElementById('authModal').classList.remove('hidden'); }
-function closeAuth(){ document.getElementById('authModal').classList.add('hidden'); }
+function closeAuth(){
+  document.getElementById('authModal').classList.add('hidden');
+  if(waitingForSailingLogin){
+    waitingForSailingLogin = false;
+    if(currentUser) toggleMultiplayer();
+  }
+}
 function authMsg(t){ document.getElementById('authMsg').textContent=t; }
 
 function registerUser(){
@@ -2095,6 +2114,7 @@ function loginUser(){
 }
 function logoutUser(){
   if(!saveProgress()){ toast('存档失败，请检查浏览器存储后重试'); return; }
+  stopMultiplayer();
   currentUser=null; try{ localStorage.removeItem(LS_SESS); }catch(e){}
   loadProgress(guestProgress);
   toast('已退出登录');
@@ -2104,7 +2124,7 @@ function logoutUser(){
 function fmtTime(t){ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 const COMMENTS_URL = "https://wscywntzgchieguvmpun.supabase.co";
 const COMMENTS_KEY = "sb_publishable_g2AdTHQwlYVqbj4EYw8o-Q_yHMyA1O-";
-async function commentsRequest(path, payload){
+async function commentsRequest(path, payload, expectJson = !payload){
   const headers = {apikey:COMMENTS_KEY};
   const options = {headers, signal:AbortSignal.timeout(12000)};
   if(payload){
@@ -2118,7 +2138,7 @@ async function commentsRequest(path, payload){
     error.status = response.status;
     throw error;
   }
-  return payload ? null : response.json();
+  return expectJson ? response.json() : null;
 }
 
 function commentCredential(user){
@@ -2130,6 +2150,115 @@ function commentCredential(user){
     if(!lsSet(key, credential)) throw new Error('Browser storage unavailable');
   }
   return credential;
+}
+
+// Multiplayer shares only the live position and bearing of participating boats.
+const onlineBoats = new Map();
+let sailingSession = null;
+let waitingForSailingLogin = false;
+
+function sailingStatus(label, active){
+  const button = document.getElementById('sailingMode');
+  button.textContent = label;
+  button.setAttribute('aria-pressed', String(active));
+}
+
+function toggleMultiplayer(){
+  if(sailingSession){
+    stopMultiplayer();
+    return;
+  }
+  if(!currentUser){
+    waitingForSailingLogin = true;
+    openAuth();
+    return;
+  }
+  try {
+    const user = currentUser;
+    const session = {user, credential:commentCredential(user), timer:null};
+    sailingSession = session;
+    sailingStatus('👥 正在加入…', true);
+    pollOnlineBoats(session);
+  } catch(e) {
+    toast('无法保存多人航行凭证，请检查浏览器存储。');
+  }
+}
+
+function stopMultiplayer(){
+  if(!sailingSession) return;
+  clearTimeout(sailingSession.timer);
+  sailingSession = null;
+  syncOnlineBoats([]);
+  sailingStatus('👥 多人航行', false);
+}
+
+async function pollOnlineBoats(session){
+  const nextUpdate = performance.now() + 1500;
+  try {
+    const rows = await commentsRequest('rpc/silk_balls_sailing_snapshot', {
+      game_username:session.user,
+      browser_credential:session.credential,
+      boat_x:ship.position.x,
+      boat_z:ship.position.z,
+      boat_bearing:Math.atan2(Math.sin(heading), Math.cos(heading))
+    }, true);
+    if(sailingSession !== session) return;
+    syncOnlineBoats(rows);
+    sailingStatus('👥 在线 ' + (onlineBoats.size + 1) + ' 人 · 退出', true);
+  } catch(error) {
+    if(sailingSession !== session) return;
+    if(error.status === 409 || error.status === 429){
+      stopMultiplayer();
+      toast(error.status === 409 ? '这个用户名已绑定其他浏览器。' : '多人航行房间已满，请稍后加入。');
+      return;
+    }
+    syncOnlineBoats([]);
+    sailingStatus('👥 正在重连…', true);
+  }
+  if(sailingSession === session){
+    session.timer = setTimeout(()=>pollOnlineBoats(session), Math.max(500, nextUpdate - performance.now()));
+  }
+}
+
+function syncOnlineBoats(rows){
+  const visible = new Set();
+  for(const row of rows){
+    visible.add(row.id);
+    let boat = onlineBoats.get(row.id);
+    if(!boat){
+      const model = createShip(true);
+      model.position.set(row.x, 0, row.z);
+      model.rotation.y = row.bearing;
+      scene.add(model);
+      boat = {model};
+      onlineBoats.set(row.id, boat);
+    }
+    boat.x = row.x;
+    boat.z = row.z;
+    boat.bearing = row.bearing;
+  }
+  for(const [id, boat] of onlineBoats){
+    if(visible.has(id)) continue;
+    scene.remove(boat.model);
+    boat.model.traverse(part=>{
+      part.geometry?.dispose();
+      part.material?.dispose();
+    });
+    onlineBoats.delete(id);
+  }
+}
+
+function animateOnlineBoats(dt, time){
+  const blend = 1 - Math.exp(-3 * dt);
+  for(const {model, x, z, bearing} of onlineBoats.values()){
+    const distance = Math.hypot(x - model.position.x, z - model.position.z);
+    const move = distance > 32 ? 1 : blend;
+    model.position.x += (x - model.position.x) * move;
+    model.position.z += (z - model.position.z) * move;
+    model.position.y = Math.sin(time * 2 + x) * 0.15;
+    const turn = bearing - model.rotation.y;
+    model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * move;
+  }
 }
 
 function commentElement(parent, tag, value, className){
@@ -2251,6 +2380,13 @@ function drawMinimap(){
     ctx.fillStyle = s.colonized ? '#ffd76a' : '#6f8894';
     ctx.beginPath(); ctx.arc(mx(plon), my(plat), s.colonized?3.5:2.5, 0, 7); ctx.fill();
   });
+
+  ctx.fillStyle = '#56dabe';
+  for(const {model} of onlineBoats.values()){
+    const x = Math.max(3, Math.min(W-3, mx(100 + model.position.x/SCALE)));
+    const y = Math.max(3, Math.min(H-3, my(25 - model.position.z/SCALE)));
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
+  }
 
   // 玩家（箭头朝向航行方向：屏幕右=东，下=南）
   if(ship){
