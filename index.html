@@ -31,6 +31,19 @@
   #mapWrap { position:fixed; right:12px; bottom:12px; z-index:10; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:12px; padding:8px; }
   #minimap { display:block; background:#123b55; border-radius:8px; }
 
+  #fleetMapButton, #sailingChatButton { pointer-events:auto; }
+  .sailing-dialog { width:min(820px,94vw); max-height:90vh; padding:16px; border-radius:12px; border:1px solid #4c849c; background:#102c3e; color:#eaf6ff; }
+  .sailing-dialog::backdrop { background:rgba(2,16,26,.7); }
+  .sailing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+  .sailing-dialog h2 { margin:0; font-size:18px; }
+  #fleetMapCanvas { display:block; width:100%; height:auto; background:#113a54; border-radius:8px; }
+  #sailingChatDialog { width:min(520px,94vw); }
+  #sailingChatMessages { height:min(46vh,330px); overflow:auto; padding:8px; background:#0b2434; border-radius:8px; }
+  #sailingChatMessages p { margin:0 0 8px; overflow-wrap:anywhere; white-space:pre-wrap; }
+  #sailingChatMessages b { color:#81e9d4; }
+  #sailingChatForm { display:flex; gap:8px; margin-top:10px; }
+  #sailingChatInput { flex:1; min-width:0; padding:8px; background:#183d50; color:#fff; border:1px solid #4c849c; border-radius:6px; }
+
   /* 操作提示 */
   #hint { position:fixed; left:12px; bottom:12px; z-index:10; color:#eaf6ff; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.8; }
   #hint kbd { background:#1d5575; border-radius:4px; padding:1px 6px; font-family:inherit; }
@@ -129,6 +142,8 @@
   <div class="chip" id="accountChip">👤 <span id="accountLabel">未登录</span></div>
   <div class="chip" id="aimChip">🎯 <span id="aimLabel">手动瞄准</span></div>
   <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置和游戏用户名">👥 多人航行</button>
+  <button class="chip" id="fleetMapButton">🧭 海图</button>
+  <button class="chip" id="sailingChatButton">💬 聊天</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -229,6 +244,21 @@
     <button id="multiplayerStart">多人起航 👥</button>
   </div>
 </div>
+
+<dialog class="sailing-dialog" id="fleetMapDialog">
+  <header><h2>航行海图</h2><form method="dialog"><button>关闭</button></form></header>
+  <canvas id="fleetMapCanvas" width="840" height="480" aria-label="玩家位置与航向"></canvas>
+  <p class="empty" id="fleetMapLegend"></p>
+</dialog>
+<dialog class="sailing-dialog" id="sailingChatDialog">
+  <header><h2>多人航行聊天室</h2><form method="dialog"><button>关闭</button></form></header>
+  <div id="sailingChatMessages" role="log" aria-label="在线聊天消息" tabindex="0"></div>
+  <form id="sailingChatForm">
+    <input id="sailingChatInput" aria-label="聊天消息" placeholder="输入消息…" maxlength="200" autocomplete="off">
+    <button id="sailingChatSend" type="submit">发送</button>
+  </form>
+  <p class="empty" id="sailingChatStatus" role="status">仅同一多人航行聊天室的玩家可见。</p>
+</dialog>
 
 <script type="module">
 // 多 CDN 回退加载 three.js
@@ -651,7 +681,7 @@ function init(){
 
   // 事件
   window.addEventListener('resize', onResize);
-  window.addEventListener('keydown', e => { keys[e.code]=true; if(e.code==='KeyE') tryInteract(); if(e.code==='KeyV') cycleCam(); });
+  window.addEventListener('keydown', e => { if(sailingDialogOpen()) return; keys[e.code]=true; if(e.code==='KeyE') tryInteract(); if(e.code==='KeyV') cycleCam(); });
   window.addEventListener('keyup', e => { keys[e.code]=false; });
 
   // 自由视角：鼠标拖动环绕，滚轮缩放；右键望远瞄准
@@ -685,6 +715,13 @@ function init(){
     toggleMultiplayer();
   });
   document.getElementById('sailingMode').addEventListener('click', toggleMultiplayer);
+  document.getElementById('fleetMapButton').addEventListener('click', ()=>{
+    keys = {};
+    drawFleetMap();
+    document.getElementById('fleetMapDialog').showModal();
+  });
+  document.getElementById('sailingChatButton').addEventListener('click', openSailingChat);
+  document.getElementById('sailingChatForm').addEventListener('submit', sendSailingChat);
 
   document.getElementById('accountChip').addEventListener('click', ()=>{ currentUser ? logoutUser() : openAuth(); });
   document.getElementById('aimChip').addEventListener('click', toggleAim);
@@ -1432,6 +1469,10 @@ function animate(){
   animateOnlineBoats(dt, t);
   renderer.render(scene, camera);
   drawMinimap();
+  if(document.getElementById('fleetMapDialog').open && t >= nextFleetMapFrame){
+    nextFleetMapFrame = t + 0.15;
+    drawFleetMap();
+  }
 }
 
 function updateCamera(){
@@ -1516,7 +1557,7 @@ function updateShip(dt){
 
 /* ======================= 交互 ======================= */
 function panelOpen(){
-  return !document.getElementById('portPanel').classList.contains('hidden')
+  return sailingDialogOpen() || !document.getElementById('portPanel').classList.contains('hidden')
       || !document.getElementById('loreModal').classList.contains('hidden')
       || !document.getElementById('authModal').classList.contains('hidden');
 }
@@ -2189,6 +2230,8 @@ function stopMultiplayer(){
   if(!sailingSession) return;
   clearTimeout(sailingSession.timer);
   sailingSession = null;
+  document.getElementById('sailingChatDialog').close();
+  document.getElementById('sailingChatInput').value = '';
   syncOnlineBoats([]);
   sailingStatus('👥 多人航行', false);
 }
@@ -2205,6 +2248,7 @@ async function pollOnlineBoats(session){
     }, true);
     if(sailingSession !== session) return;
     syncOnlineBoats(rows);
+    if(document.getElementById('sailingChatDialog').open) updateSailingChat(session);
     sailingStatus('👥 在线 ' + (onlineBoats.size + 1) + ' 人 · 退出', true);
   } catch(error) {
     if(sailingSession !== session) return;
@@ -2393,6 +2437,139 @@ function renderSharedComposer(pid, list, composer){
       post.disabled = false;
     }
   };
+}
+
+let nextFleetMapFrame = 0;
+
+function sailingDialogOpen(){
+  return document.getElementById('fleetMapDialog').open || document.getElementById('sailingChatDialog').open;
+}
+
+function drawFleetMap(){
+  const map = document.getElementById('fleetMapCanvas');
+  const ctx = map.getContext('2d');
+  const bounds = worldBounds();
+  const width = map.width, height = map.height;
+  const mx = x=>26 + (x-bounds.xMin)/(bounds.xMax-bounds.xMin)*(width-52);
+  const my = z=>28 + (z-bounds.zMin)/(bounds.zMax-bounds.zMin)*(height-56);
+  ctx.clearRect(0,0,width,height);
+  ctx.strokeStyle = '#2d5971';
+  ctx.font = '13px system-ui';
+  ctx.fillStyle = '#aac8d8';
+  for(let lon=30; lon<=140; lon+=10){
+    const x = mx(lonLatToXZ(lon,0).x);
+    ctx.beginPath(); ctx.moveTo(x,24); ctx.lineTo(x,height-16); ctx.stroke();
+    ctx.fillText(lon + '°E',x-15,18);
+  }
+  for(let lat=-30; lat<=30; lat+=10){
+    const y = my(lonLatToXZ(0,lat).z);
+    ctx.beginPath(); ctx.moveTo(12,y); ctx.lineTo(width-12,y); ctx.stroke();
+  }
+  for(const port of portNodes){
+    const x = mx(port.pos.x), y = my(port.pos.z);
+    ctx.fillStyle = '#ffd76a';
+    ctx.beginPath(); ctx.arc(x,y,2.5,0,Math.PI*2); ctx.fill();
+    if(port.isHome || player.discovered[port.country.id]){
+      ctx.fillStyle = '#c6dce8';
+      ctx.fillText(port.isHome ? '广州' : port.country.name,x+5,y-4);
+    }
+  }
+  function markBoat(model, name, color){
+    const x = mx(model.position.x), y = my(model.position.z);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-model.rotation.y);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0,10); ctx.lineTo(6,-7); ctx.lineTo(0,-4); ctx.lineTo(-6,-7);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.font = 'bold 15px system-ui';
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#102c3e';
+    ctx.lineWidth = 4;
+    const labelX = Math.min(x+9,width-ctx.measureText(name).width-8);
+    ctx.strokeText(name,labelX,y+17);
+    ctx.fillText(name,labelX,y+17);
+    ctx.lineWidth = 1;
+  }
+  for(const {model} of onlineBoats.values()){
+    markBoat(model,model.userData.nameplate?.userData.name || '玩家','#62efce');
+  }
+  markBoat(ship,'你','#fff');
+  document.getElementById('fleetMapLegend').textContent = sailingSession
+    ? '白色是你的船，青色是其他玩家。箭头指向船头。'
+    : '白色是你的船。加入「多人航行」即可查看其他玩家的位置和航向。';
+}
+
+function openSailingChat(){
+  if(!sailingSession){
+    toast('加入「多人航行」后即可聊天。');
+    return;
+  }
+  keys = {};
+  document.getElementById('sailingChatMessages').replaceChildren();
+  document.getElementById('sailingChatStatus').textContent = '正在连接聊天室…';
+  document.getElementById('sailingChatDialog').showModal();
+  updateSailingChat(sailingSession);
+}
+
+async function updateSailingChat(session, message = null){
+  if(session.chatBusy) return false;
+  session.chatBusy = true;
+  const status = document.getElementById('sailingChatStatus');
+  const send = document.getElementById('sailingChatSend');
+  if(message !== null) send.disabled = true;
+  try {
+    const rows = await commentsRequest('rpc/silk_balls_chat', {
+      game_username:session.user, browser_credential:session.credential, message
+    }, true);
+    if(sailingSession !== session) return false;
+    const log = document.getElementById('sailingChatMessages');
+    const revision = rows.map(row=>row.id).join(',');
+    if(log.dataset.revision !== revision || !log.childElementCount){
+      const nearBottom = log.scrollHeight-log.scrollTop-log.clientHeight < 28;
+      log.replaceChildren();
+      for(const row of rows){
+        const line = commentElement(log,'p','');
+        commentElement(line,'b',row.username + ' ');
+        line.append(document.createTextNode(row.body));
+      }
+      if(!rows.length) commentElement(log,'p','还没有聊天消息。','empty');
+      log.dataset.revision = revision;
+      if(nearBottom || message !== null) log.scrollTop = log.scrollHeight;
+    }
+    if(message !== null || !session.chatSendFailed){
+      status.textContent = '仅同一多人航行聊天室的玩家可见。';
+    }
+    if(message !== null) session.chatSendFailed = false;
+    return true;
+  } catch(error) {
+    if(sailingSession === session && (message !== null || !session.chatSendFailed)){
+      if(message !== null) session.chatSendFailed = true;
+      status.textContent = error.status === 429 ? '消息发得太快，请稍后再试。'
+        : error.status === 403 ? '正在等待多人航行连接…' : '聊天室暂时无法连接，请稍后再试。';
+    }
+    return false;
+  } finally {
+    session.chatBusy = false;
+    if(message !== null) send.disabled = false;
+  }
+}
+
+async function sendSailingChat(event){
+  event.preventDefault();
+  const session = sailingSession;
+  if(!session) return;
+  const input = document.getElementById('sailingChatInput');
+  const value = input.value;
+  const message = value.trim();
+  if(!message) return;
+  if(session.chatBusy){
+    document.getElementById('sailingChatStatus').textContent = '正在同步，请稍后发送。';
+    return;
+  }
+  if(await updateSailingChat(session,message) && input.value === value) input.value = '';
 }
 
 function drawMinimap(){
