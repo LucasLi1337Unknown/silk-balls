@@ -2103,12 +2103,32 @@ function logoutUser(){
 function fmtTime(t){ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 const COMMENTS_URL = "https://wscywntzgchieguvmpun.supabase.co";
 const COMMENTS_KEY = "sb_publishable_g2AdTHQwlYVqbj4EYw8o-Q_yHMyA1O-";
-async function commentsRequest(query){
-  const response = await fetch(COMMENTS_URL + '/rest/v1/silk_balls_comments?' + query, {
-    headers:{apikey:COMMENTS_KEY}
-  });
-  if(!response.ok) throw new Error('Comment request failed');
-  return response.json();
+async function commentsRequest(path, payload){
+  const headers = {apikey:COMMENTS_KEY};
+  const options = {headers, signal:AbortSignal.timeout(12000)};
+  if(payload){
+    options.method = 'POST';
+    options.body = JSON.stringify(payload);
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(COMMENTS_URL + '/rest/v1/' + path, options);
+  if(!response.ok){
+    const error = new Error('Comment request failed');
+    error.status = response.status;
+    throw error;
+  }
+  return payload ? null : response.json();
+}
+
+function commentCredential(user){
+  const key = 'ms_comment_credential:' + user;
+  let credential = lsGet(key, null);
+  if(!credential){
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    credential = Array.from(bytes, byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(!lsSet(key, credential)) throw new Error('Browser storage unavailable');
+  }
+  return credential;
 }
 
 function commentElement(parent, tag, value, className){
@@ -2129,7 +2149,13 @@ function renderComments(pid){
   refresh.onclick = ()=>loadSharedComments(pid, list);
   loadSharedComments(pid, list);
 
-  commentElement(section, 'p', '共享留言暂时只读。', 'empty');
+  if(!currentUser){
+    const signIn = commentElement(section, 'button', '登录游戏后发表');
+    signIn.onclick = openAuth;
+    return;
+  }
+  const composer = commentElement(section, 'div', '');
+  renderSharedComposer(pid, list, composer);
 }
 
 async function loadSharedComments(pid, list){
@@ -2138,7 +2164,7 @@ async function loadSharedComments(pid, list){
       select:'display_name,body,created_at', port_id:'eq.'+pid,
       order:'created_at.desc', limit:'50'
     });
-    const data = await commentsRequest(query);
+    const data = await commentsRequest('silk_balls_comments?' + query);
     list.replaceChildren();
     if(!data.length) commentElement(list, 'div', '这个港口还没有共享留言。', 'empty');
     for(const row of data){
@@ -2151,6 +2177,44 @@ async function loadSharedComments(pid, list){
   } catch(e) {
     list.textContent = '共享留言暂时无法加载。请点击「刷新留言」重试。';
   }
+}
+
+function renderSharedComposer(pid, list, composer){
+  const user = currentUser;
+  commentElement(composer, 'p', '以游戏用户名 ' + user + ' 发表');
+  if(!lsGet('ms_comment_credential:' + user, null)){
+    commentElement(composer, 'p', '首次发表会把此用户名的留言绑定到当前浏览器。', 'empty');
+  }
+  const body = commentElement(composer, 'textarea', '', 'cmtInput');
+  body.placeholder = '写下你在这座港口的见闻…';
+  body.setAttribute('aria-label','共享留言');
+  body.maxLength = 200;
+  const post = commentElement(composer, 'button', '发表共享留言');
+  const status = commentElement(composer, 'div', '');
+  status.setAttribute('aria-live','polite');
+  post.onclick = async ()=>{
+    if(currentUser !== user || !composer.isConnected) return;
+    const message = body.value.trim();
+    if(!message){
+      status.textContent = '请输入留言。';
+      return;
+    }
+    post.disabled = true;
+    try {
+      await commentsRequest('rpc/silk_balls_post_comment', {
+        game_username:user, browser_credential:commentCredential(user), port:pid, message
+      });
+      body.value = '';
+      status.textContent = '留言已发表。';
+      await loadSharedComments(pid, list);
+    } catch(error) {
+      if(error.status === 409) status.textContent = '这个游戏用户名已绑定另一个浏览器。请用原来的浏览器发表。';
+      else if(error.status === 429) status.textContent = '留言太频繁，请稍后重试。';
+      else status.textContent = '发送失败，留言草稿已保留，请稍后重试。';
+    } finally {
+      post.disabled = false;
+    }
+  };
 }
 
 function drawMinimap(){
