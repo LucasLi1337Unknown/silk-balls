@@ -128,7 +128,7 @@
   <div class="chip">🚩 旗帜 <b id="hudFlags">0</b></div>
   <div class="chip" id="accountChip">👤 <span id="accountLabel">未登录</span></div>
   <div class="chip" id="aimChip">🎯 <span id="aimLabel">手动瞄准</span></div>
-  <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置">👥 多人航行</button>
+  <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置和游戏用户名">👥 多人航行</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -896,12 +896,12 @@ function createShip(remote = false){
   mast.position.y = 2.3; g.add(mast);
   const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.2), new THREE.MeshStandardMaterial({ color:remote ? 0x56dabe : 0xf5efe0, side:THREE.DoubleSide }));
   sail.position.set(0, 2.4, 0.1); g.add(sail);
-  if(remote) return g;
   // 中国球立在船上
   const china = createBall('cn', 0.9, true, 'calm');
   china.position.y = 1.7;
   g.add(china);
   g.userData.china = china;
+  if(remote) return g;
   // 船头瞄准虚线（手动瞄准）
   const aimGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0.6, 2.6), new THREE.Vector3(0, 0.6, 13)
@@ -1463,7 +1463,7 @@ function updateCamera(){
 
 function camModeName(){ return CAM_MODES.find(m=>m[0]===camMode)[1]; }
 
-function setCam(m){ camMode = m; updateCamButtons(); }
+function setCam(m){ camMode = m; updateCamButtons(); updateBoatNameplate(ship, currentUser); }
 
 function cycleCam(){
   const i = CAM_MODES.findIndex(m=>m[0]===camMode);
@@ -2073,6 +2073,7 @@ function toggleAim(){
   toast(aimMode==='auto' ? '🎯 自动瞄准：炮弹自动锁定最近海盗' : '🎯 手动瞄准：沿船头方向开火');
 }
 function refreshAccountUI(){
+  updateBoatNameplate(ship, currentUser);
   const label=document.getElementById('accountLabel');
   const chip=document.getElementById('accountChip');
   if(currentUser){ label.textContent=currentUser; chip.title='点击退出登录'; }
@@ -2152,7 +2153,7 @@ function commentCredential(user){
   return credential;
 }
 
-// Multiplayer shares only the live position and bearing of participating boats.
+// Multiplayer shares live boat positions, bearings, and game usernames.
 const onlineBoats = new Map();
 let sailingSession = null;
 let waitingForSailingLogin = false;
@@ -2220,6 +2221,49 @@ async function pollOnlineBoats(session){
   }
 }
 
+function updateBoatNameplate(model, name){
+  const previous = model.userData.nameplate;
+  if(previous?.userData.name === name){
+    if(previous) previous.visible = model !== ship || camMode !== 'first';
+    return;
+  }
+  if(previous){
+    model.remove(previous);
+    previous.material.map.dispose();
+    previous.material.dispose();
+    delete model.userData.nameplate;
+  }
+  if(!name) return;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const font = 'bold 32px system-ui, sans-serif';
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(name).width) + 40;
+  canvas.height = 52;
+  ctx.fillStyle = 'rgba(8, 30, 44, .92)';
+  ctx.beginPath();
+  ctx.roundRect(1, 1, canvas.width - 2, canvas.height - 2, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#81e9d4';
+  ctx.stroke();
+  ctx.fillStyle = '#f2ffff';
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, canvas.width / 2, canvas.height / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const plate = new THREE.Sprite(new THREE.SpriteMaterial({map:texture, toneMapped:false, depthWrite:false}));
+  plate.position.set(0, 4.35, 0);
+  plate.scale.set(canvas.width / canvas.height * 0.9, 0.9, 1);
+  plate.visible = model !== ship || camMode !== 'first';
+  plate.userData.name = name;
+  model.add(plate);
+  model.userData.nameplate = plate;
+}
+
 function syncOnlineBoats(rows){
   const visible = new Set();
   for(const row of rows){
@@ -2233,6 +2277,7 @@ function syncOnlineBoats(rows){
       boat = {model};
       onlineBoats.set(row.id, boat);
     }
+    updateBoatNameplate(boat.model, row.name);
     boat.x = row.x;
     boat.z = row.z;
     boat.bearing = row.bearing;
@@ -2240,7 +2285,10 @@ function syncOnlineBoats(rows){
   for(const [id, boat] of onlineBoats){
     if(visible.has(id)) continue;
     scene.remove(boat.model);
+    updateBoatNameplate(boat.model, null);
+    const face = boat.model.userData.china.userData.face;
     boat.model.traverse(part=>{
+      if(part === face) return;
       part.geometry?.dispose();
       part.material?.dispose();
     });
