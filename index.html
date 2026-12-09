@@ -2148,26 +2148,14 @@ function postComment(pid){
 
 const COMMENTS_URL = "https://wscywntzgchieguvmpun.supabase.co";
 const COMMENTS_KEY = "sb_publishable_g2AdTHQwlYVqbj4EYw8o-Q_yHMyA1O-";
-const commentClients = new Map();
-let commentsModule;
 let commentMode = 'shared';
 
-function commentClient(localUser){
-  if(!commentClients.has(localUser)){
-    commentsModule ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm')
-      .catch(error=>{ commentsModule = null; throw error; });
-    const client = commentsModule.then(({createClient})=>createClient(COMMENTS_URL, COMMENTS_KEY, {
-      auth: {
-        storageKey:'silk-balls-comments:' + (localUser ?? 'visitor'),
-        persistSession:!!localUser,
-        autoRefreshToken:!!localUser,
-        detectSessionInUrl:false
-      }
-    }));
-    commentClients.set(localUser, client);
-    client.catch(()=>commentClients.delete(localUser));
-  }
-  return commentClients.get(localUser);
+async function commentsRequest(query){
+  const response = await fetch(COMMENTS_URL + '/rest/v1/silk_balls_comments?' + query, {
+    headers:{apikey:COMMENTS_KEY}
+  });
+  if(!response.ok) throw new Error('Comment request failed');
+  return response.json();
 }
 
 function commentElement(parent, tag, value, className){
@@ -2176,15 +2164,6 @@ function commentElement(parent, tag, value, className){
   if(className) element.className = className;
   parent.appendChild(element);
   return element;
-}
-
-function commentField(parent, label, type, maxLength){
-  const wrapper = commentElement(parent, 'label', label);
-  wrapper.style.display = 'block';
-  const input = commentElement(wrapper, 'input', '', 'cmtInput');
-  input.type = type;
-  input.maxLength = maxLength;
-  return input;
 }
 
 function renderComments(pid){
@@ -2209,30 +2188,16 @@ function renderSharedComments(pid, section){
   refresh.onclick = ()=>loadSharedComments(pid, list);
   loadSharedComments(pid, list);
 
-  if(!currentUser){
-    const signIn = commentElement(section, 'button', '登录游戏账号后发表');
-    signIn.onclick = openAuth;
-    return;
-  }
-  const localUser = currentUser;
-  const composer = commentElement(section, 'div', '正在检查留言登录状态…', 'empty');
-  commentClient(localUser).then(async client=>{
-    const { data, error } = await client.auth.getSession();
-    if(error) throw error;
-    if(!composer.isConnected || currentUser !== localUser) return;
-    composer.replaceChildren();
-    if(data.session) renderSharedComposer(pid, list, composer, client);
-    else renderCommentSignIn(pid, composer, client);
-  }).catch(()=>{ composer.textContent = '留言账号暂时无法连接，请重新打开港口重试。'; });
+  commentElement(section, 'p', '共享留言暂时只读。', 'empty');
 }
 
 async function loadSharedComments(pid, list){
   try {
-    const client = await commentClient(null);
-    const { data, error } = await client.from('silk_balls_comments')
-      .select('display_name,body,created_at').eq('port_id',pid)
-      .order('created_at',{ascending:false}).limit(50);
-    if(error) throw error;
+    const query = new URLSearchParams({
+      select:'display_name,body,created_at', port_id:'eq.'+pid,
+      order:'created_at.desc', limit:'50'
+    });
+    const data = await commentsRequest(query);
     list.replaceChildren();
     if(!data.length) commentElement(list, 'div', '这个港口还没有共享留言。', 'empty');
     for(const row of data){
@@ -2245,82 +2210,6 @@ async function loadSharedComments(pid, list){
   } catch(e) {
     list.textContent = '共享留言暂时无法加载。请点击「刷新留言」重试。';
   }
-}
-
-function renderCommentSignIn(pid, composer, client){
-  commentElement(composer, 'p', '用邮箱账号登录后可以发表共享留言。');
-  const email = commentField(composer, '邮箱', 'email', 254);
-  email.autocomplete = 'email';
-  const password = commentField(composer, '密码', 'password', 72);
-  password.autocomplete = 'current-password';
-  const login = commentElement(composer, 'button', '登录留言账号');
-  const register = commentElement(composer, 'button', '注册留言账号');
-  const status = commentElement(composer, 'div', '');
-  async function authenticate(signUp){
-    if(!email.value || !email.validity.valid || password.value.length<6){
-      status.textContent = '请输入有效邮箱和至少 6 位的密码。';
-      return;
-    }
-    login.disabled = register.disabled = true;
-    try {
-      const credentials = { email:email.value.trim(), password:password.value };
-      const { data, error } = await (signUp
-        ? client.auth.signUp(credentials)
-        : client.auth.signInWithPassword(credentials));
-      if(error){
-        status.textContent = error.code === 'email_not_confirmed'
-          ? '请先点击邮箱里的验证链接，再回来登录。'
-          : signUp ? '注册暂未完成，请稍后重试。已有账号可直接登录。' : '登录失败，请检查邮箱和密码后重试。';
-        return;
-      }
-      password.value = '';
-      if(data.session && composer.isConnected) renderComments(currentPort.country.id);
-      else status.textContent = '请查收验证邮件，完成验证后回到这里登录。';
-    } catch(e) {
-      status.textContent = '连接失败，请稍后重试。';
-    } finally {
-      login.disabled = register.disabled = false;
-    }
-  }
-  login.onclick = ()=>authenticate(false);
-  register.onclick = ()=>authenticate(true);
-}
-
-function renderSharedComposer(pid, list, composer, client){
-  const displayName = commentField(composer, '公开昵称（3–16 位字母、汉字、数字或下划线）', 'text', 16);
-  const body = commentElement(composer, 'textarea', '', 'cmtInput');
-  body.placeholder = '写下你在这座港口的见闻…';
-  body.setAttribute('aria-label','共享留言');
-  body.maxLength = 200;
-  const post = commentElement(composer, 'button', '发表共享留言');
-  const logout = commentElement(composer, 'button', '退出留言账号');
-  const status = commentElement(composer, 'div', '');
-  logout.onclick = async ()=>{
-    const { error } = await client.auth.signOut({ scope:'local' });
-    if(error) status.textContent = '退出失败，请重试。';
-    else if(composer.isConnected) renderComments(currentPort.country.id);
-  };
-  post.onclick = async ()=>{
-    const name = displayName.value.trim();
-    const message = body.value.trim();
-    if(!/^[一-龥A-Za-z0-9_]{3,16}$/.test(name) || !message){
-      status.textContent = '请输入符合要求的昵称和留言。';
-      return;
-    }
-    post.disabled = logout.disabled = true;
-    try {
-      const { error } = await client.from('silk_balls_comments')
-        .insert({port_id:pid,display_name:name,body:message});
-      if(error) throw error;
-      body.value = '';
-      status.textContent = '留言已公开发表。';
-      await loadSharedComments(pid, list);
-    } catch(e) {
-      status.textContent = '发送失败，留言草稿已保留。请检查连接和留言账号后重试。';
-    } finally {
-      post.disabled = logout.disabled = false;
-    }
-  };
 }
 
 function drawMinimap(){
