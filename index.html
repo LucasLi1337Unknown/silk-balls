@@ -28,10 +28,15 @@
   #crosshair .ch-dot { position:absolute; width:4px; height:4px; border-radius:50%; background:#ffe27a; }
 
   /* 小地图 */
-  #mapWrap { position:fixed; right:12px; bottom:12px; z-index:10; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:12px; padding:8px; }
-  #minimap { display:block; background:#123b55; border-radius:8px; }
+  :root { --fleet-map-width:clamp(250px, 29vw, 420px); }
+  #mapWrap { position:fixed; right:12px; bottom:12px; z-index:10; width:var(--fleet-map-width); pointer-events:none; background:rgba(8,32,48,.88); border:1px solid rgba(120,200,255,.35); border-radius:12px; padding:8px; color:#eaf6ff; }
+  #mapWrap h2 { margin:0 0 6px; font-size:13px; }
+  #fleetMapLegend { margin:5px 0 0; font-size:11px; color:#b2d4e3; }
+  @media (max-width:640px) {
+    :root { --fleet-map-width:min(55vw, 270px); }
+  }
 
-  #fleetMapButton, #sailingChatButton { pointer-events:auto; }
+  #sailingChatButton { pointer-events:auto; }
   .sailing-dialog { width:min(820px,94vw); max-height:90vh; padding:16px; border-radius:12px; border:1px solid #4c849c; background:#102c3e; color:#eaf6ff; }
   .sailing-dialog::backdrop { background:rgba(2,16,26,.7); }
   .sailing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -45,7 +50,7 @@
   #sailingChatInput { flex:1; min-width:0; padding:8px; background:#183d50; color:#fff; border:1px solid #4c849c; border-radius:6px; }
 
   /* 操作提示 */
-  #hint { position:fixed; left:12px; bottom:12px; z-index:10; color:#eaf6ff; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.8; }
+  #hint { position:fixed; left:12px; bottom:12px; max-width:calc(100vw - var(--fleet-map-width) - 36px); z-index:10; color:#eaf6ff; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.8; }
   #hint kbd { background:#1d5575; border-radius:4px; padding:1px 6px; font-family:inherit; }
 
   /* 靠近港口提示 */
@@ -142,7 +147,6 @@
   <div class="chip" id="accountChip">👤 <span id="accountLabel">未登录</span></div>
   <div class="chip" id="aimChip">🎯 <span id="aimLabel">手动瞄准</span></div>
   <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置和游戏用户名">👥 多人航行</button>
-  <button class="chip" id="fleetMapButton">🧭 海图</button>
   <button class="chip" id="sailingChatButton">💬 聊天</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
@@ -160,7 +164,11 @@
 <div id="hitFlash"></div>
 <div id="crosshair" class="hidden"><span class="ch-h"></span><span class="ch-v"></span><span class="ch-dot"></span></div>
 
-<div id="mapWrap"><canvas id="minimap" width="180" height="180"></canvas></div>
+<aside id="mapWrap" aria-labelledby="fleetMapTitle">
+  <h2 id="fleetMapTitle">🧭 航行海图</h2>
+  <canvas id="fleetMapCanvas" width="420" height="252" aria-label="玩家位置与航向"></canvas>
+  <p id="fleetMapLegend">白色：你的船 · 青色：其他玩家</p>
+</aside>
 
 <div id="toast"></div>
 
@@ -245,11 +253,6 @@
   </div>
 </div>
 
-<dialog class="sailing-dialog" id="fleetMapDialog">
-  <header><h2>航行海图</h2><form method="dialog"><button>关闭</button></form></header>
-  <canvas id="fleetMapCanvas" width="840" height="480" aria-label="玩家位置与航向"></canvas>
-  <p class="empty" id="fleetMapLegend"></p>
-</dialog>
 <dialog class="sailing-dialog" id="sailingChatDialog">
   <header><h2>多人航行聊天室</h2><form method="dialog"><button>关闭</button></form></header>
   <div id="sailingChatMessages" role="log" aria-label="在线聊天消息" tabindex="0"></div>
@@ -715,11 +718,6 @@ function init(){
     toggleMultiplayer();
   });
   document.getElementById('sailingMode').addEventListener('click', toggleMultiplayer);
-  document.getElementById('fleetMapButton').addEventListener('click', ()=>{
-    keys = {};
-    drawFleetMap();
-    document.getElementById('fleetMapDialog').showModal();
-  });
   document.getElementById('sailingChatButton').addEventListener('click', openSailingChat);
   document.getElementById('sailingChatForm').addEventListener('submit', sendSailingChat);
 
@@ -1468,8 +1466,7 @@ function animate(){
 
   animateOnlineBoats(dt, t);
   renderer.render(scene, camera);
-  drawMinimap();
-  if(document.getElementById('fleetMapDialog').open && t >= nextFleetMapFrame){
+  if(t >= nextFleetMapFrame){
     nextFleetMapFrame = t + 0.15;
     drawFleetMap();
   }
@@ -2442,7 +2439,7 @@ function renderSharedComposer(pid, list, composer){
 let nextFleetMapFrame = 0;
 
 function sailingDialogOpen(){
-  return document.getElementById('fleetMapDialog').open || document.getElementById('sailingChatDialog').open;
+  return document.getElementById('sailingChatDialog').open;
 }
 
 function drawFleetMap(){
@@ -2450,13 +2447,13 @@ function drawFleetMap(){
   const ctx = map.getContext('2d');
   const bounds = worldBounds();
   const width = map.width, height = map.height;
-  const mx = x=>26 + (x-bounds.xMin)/(bounds.xMax-bounds.xMin)*(width-52);
-  const my = z=>28 + (z-bounds.zMin)/(bounds.zMax-bounds.zMin)*(height-56);
+  const mx = x=>14 + (x-bounds.xMin)/(bounds.xMax-bounds.xMin)*(width-28);
+  const my = z=>22 + (z-bounds.zMin)/(bounds.zMax-bounds.zMin)*(height-44);
   ctx.clearRect(0,0,width,height);
   ctx.strokeStyle = '#2d5971';
-  ctx.font = '13px system-ui';
+  ctx.font = '11px system-ui';
   ctx.fillStyle = '#aac8d8';
-  for(let lon=30; lon<=140; lon+=10){
+  for(let lon=30; lon<=140; lon+=20){
     const x = mx(lonLatToXZ(lon,0).x);
     ctx.beginPath(); ctx.moveTo(x,24); ctx.lineTo(x,height-16); ctx.stroke();
     ctx.fillText(lon + '°E',x-15,18);
@@ -2467,13 +2464,21 @@ function drawFleetMap(){
   }
   for(const port of portNodes){
     const x = mx(port.pos.x), y = my(port.pos.z);
-    ctx.fillStyle = '#ffd76a';
+    const discovered = player.discovered[port.country.id];
+    ctx.fillStyle = port.isHome ? '#ffd76a' : player.relation[port.country.id] ? '#7cfc9a' : discovered ? '#9fe0ff' : '#4a6a78';
     ctx.beginPath(); ctx.arc(x,y,2.5,0,Math.PI*2); ctx.fill();
     if(port.isHome || player.discovered[port.country.id]){
       ctx.fillStyle = '#c6dce8';
       ctx.fillText(port.isHome ? '广州' : port.country.name,x+5,y-4);
     }
   }
+  function dot(pos, color){
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(mx(pos.x),my(pos.z),2.5,0,Math.PI*2); ctx.fill();
+  }
+  for(const pirate of pirates) dot(pirate.group.position,'#ff6262');
+  for(const island of islands) dot(island.pos,island.colonized ? '#ffd76a' : '#6f8894');
+
   function markBoat(model, name, color){
     const x = mx(model.position.x), y = my(model.position.z);
     ctx.save();
@@ -2481,10 +2486,10 @@ function drawFleetMap(){
     ctx.rotate(-model.rotation.y);
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(0,10); ctx.lineTo(6,-7); ctx.lineTo(0,-4); ctx.lineTo(-6,-7);
+    ctx.moveTo(0,7); ctx.lineTo(5,-5); ctx.lineTo(0,-3); ctx.lineTo(-5,-5);
     ctx.closePath(); ctx.fill();
     ctx.restore();
-    ctx.font = 'bold 15px system-ui';
+    ctx.font = 'bold 13px system-ui';
     ctx.fillStyle = color;
     ctx.strokeStyle = '#102c3e';
     ctx.lineWidth = 4;
@@ -2497,9 +2502,6 @@ function drawFleetMap(){
     markBoat(model,model.userData.nameplate?.userData.name || '玩家','#62efce');
   }
   markBoat(ship,'你','#fff');
-  document.getElementById('fleetMapLegend').textContent = sailingSession
-    ? '白色是你的船，青色是其他玩家。箭头指向船头。'
-    : '白色是你的船。加入「多人航行」即可查看其他玩家的位置和航向。';
 }
 
 function openSailingChat(){
@@ -2570,61 +2572,6 @@ async function sendSailingChat(event){
     return;
   }
   if(await updateSailingChat(session,message) && input.value === value) input.value = '';
-}
-
-function drawMinimap(){
-  const mm = document.getElementById('minimap');
-  const ctx = mm.getContext('2d');
-  const W=mm.width, H=mm.height;
-  ctx.clearRect(0,0,W,H);
-  const mx = lon => (lon-WORLD.minLon)/(WORLD.maxLon-WORLD.minLon)*W;
-  const my = lat => (WORLD.maxLat-lat)/(WORLD.maxLat-WORLD.minLat)*H;
-
-  // 母港
-  ctx.fillStyle='#ffd76a';
-  ctx.beginPath(); ctx.arc(mx(113.3), my(23.1), 4, 0, 7); ctx.fill();
-
-  COUNTRIES.forEach(c=>{
-    const d = player.discovered[c.id];
-    ctx.fillStyle = d ? (player.relation[c.id]?'#7CFC9a':'#9fe0ff') : '#4a6a78';
-    ctx.beginPath(); ctx.arc(mx(c.lon), my(c.lat), d?3.5:2.5, 0, 7); ctx.fill();
-  });
-
-  // 海盗（红点）
-  pirates.forEach(p=>{
-    const plon = 100 + p.group.position.x/SCALE;
-    const plat = 25 - p.group.position.z/SCALE;
-    ctx.fillStyle = '#ff4444';
-    ctx.beginPath(); ctx.arc(mx(plon), my(plat), 3.5, 0, 7); ctx.fill();
-  });
-
-  // 无人岛：未殖民灰点 / 殖民地金点（海域危险不在地图上标注）
-  islands.forEach(s=>{
-    const plon = 100 + s.pos.x/SCALE;
-    const plat = 25 - s.pos.z/SCALE;
-    ctx.fillStyle = s.colonized ? '#ffd76a' : '#6f8894';
-    ctx.beginPath(); ctx.arc(mx(plon), my(plat), s.colonized?3.5:2.5, 0, 7); ctx.fill();
-  });
-
-  ctx.fillStyle = '#56dabe';
-  for(const {model} of onlineBoats.values()){
-    const x = Math.max(3, Math.min(W-3, mx(100 + model.position.x/SCALE)));
-    const y = Math.max(3, Math.min(H-3, my(25 - model.position.z/SCALE)));
-    ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
-  }
-
-  // 玩家（箭头朝向航行方向：屏幕右=东，下=南）
-  if(ship){
-    const plon = 100 + ship.position.x/SCALE;
-    const plat = 25 - ship.position.z/SCALE;
-    const fx = Math.sin(heading), fy = Math.cos(heading);
-    ctx.fillStyle='#fff';
-    ctx.save();
-    ctx.translate(mx(plon), my(plat));
-    ctx.rotate(Math.atan2(fx, fy));
-    ctx.beginPath(); ctx.moveTo(0,6); ctx.lineTo(4,-5); ctx.lineTo(-4,-5); ctx.closePath(); ctx.fill();
-    ctx.restore();
-  }
 }
 
 /* ---------- 胜利提示 ---------- */
