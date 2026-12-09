@@ -1972,7 +1972,7 @@ function updateHUD(){
 }
 
 /* ======================= 账号与评论（本地存储） ======================= */
-const LS_ACCT='ms_accounts', LS_SESS='ms_session', LS_COMM='ms_comments';
+const LS_ACCT='ms_accounts', LS_SESS='ms_session';
 
 function lsGet(k,f){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):f; }catch(e){ return f; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
@@ -2101,55 +2101,8 @@ function logoutUser(){
 }
 
 function fmtTime(t){ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
-function getComments(pid){ return lsGet(LS_COMM,{})[pid]||[]; }
-
-function renderLocalComments(pid, box){
-  const list=getComments(pid);
-  const h=document.createElement('h3');
-  h.textContent=`💬 本机留言（${list.length}）`;
-  box.appendChild(h);
-  list.forEach(c=>{
-    const div=document.createElement('div'); div.className='cmt';
-    const head=document.createElement('div'); head.className='cmt-head';
-    const name=document.createElement('b'); name.textContent=c.user;
-    const time=document.createElement('span'); time.className='cmt-time'; time.textContent=fmtTime(c.time);
-    head.appendChild(name); head.appendChild(time);
-    const body=document.createElement('p'); body.textContent=c.text;
-    div.appendChild(head); div.appendChild(body);
-    box.appendChild(div);
-  });
-  if(list.length===0){
-    const e=document.createElement('div'); e.className='empty'; e.textContent='还没有留言，来抢沙发～';
-    box.appendChild(e);
-  }
-  if(currentUser){
-    const ta=document.createElement('textarea'); ta.className='cmtInput'; ta.id='commentInput';
-    ta.placeholder='写下你在这座港口的见闻…'; ta.maxLength=200;
-    const btn=document.createElement('button'); btn.textContent='保存到本机';
-    btn.onclick=()=>postComment(pid);
-    box.appendChild(ta); box.appendChild(btn);
-  } else {
-    const e=document.createElement('div'); e.className='empty'; e.textContent='登录后即可在此发表留言。';
-    box.appendChild(e);
-  }
-}
-function postComment(pid){
-  if(!currentUser){ toast('请先登录后再发表留言'); openAuth(); return; }
-  const ta=document.getElementById('commentInput');
-  const text=ta.value.trim();
-  if(!text){ toast('评论内容不能为空'); return; }
-  const all=lsGet(LS_COMM,{});
-  (all[pid]=all[pid]||[]).push({user:currentUser, text:text.slice(0,200), time:Date.now()});
-  lsSet(LS_COMM,all);
-  toast('💬 评论已发表');
-  renderComments(pid);
-}
-
-
 const COMMENTS_URL = "https://wscywntzgchieguvmpun.supabase.co";
 const COMMENTS_KEY = "sb_publishable_g2AdTHQwlYVqbj4EYw8o-Q_yHMyA1O-";
-let commentMode = 'shared';
-
 async function commentsRequest(query){
   const response = await fetch(COMMENTS_URL + '/rest/v1/silk_balls_comments?' + query, {
     headers:{apikey:COMMENTS_KEY}
@@ -2167,20 +2120,8 @@ function commentElement(parent, tag, value, className){
 }
 
 function renderComments(pid){
-  const box = document.getElementById('commentBox');
-  box.replaceChildren();
-  const shared = commentMode === 'shared';
-  const toggle = commentElement(box, 'button', shared ? '查看本机留言' : '查看共享留言');
-  toggle.onclick = ()=>{
-    commentMode = shared ? 'local' : 'shared';
-    renderComments(pid);
-  };
-  const section = commentElement(box, 'div', '');
-  if(shared) renderSharedComments(pid, section);
-  else renderLocalComments(pid, section);
-}
-
-function renderSharedComments(pid, section){
+  const section = document.getElementById('commentBox');
+  section.replaceChildren();
   if(pid === 'home') pid = 'cn';
   commentElement(section, 'h3', '💬 港口共享留言');
   const list = commentElement(section, 'div', '正在加载留言…', 'empty');
