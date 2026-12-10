@@ -36,7 +36,7 @@
     :root { --fleet-map-width:min(43vw, 172px, 48dvh); }
   }
 
-  #sailingChatButton { pointer-events:auto; }
+  #sailingChatButton, #playerRosterButton { pointer-events:auto; }
   .sailing-dialog { width:min(820px,94vw); max-height:90vh; padding:16px; border-radius:12px; border:1px solid #4c849c; background:#102c3e; color:#eaf6ff; }
   .sailing-dialog::backdrop { background:rgba(2,16,26,.7); }
   .sailing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -48,6 +48,9 @@
   #sailingChatMessages b { color:#81e9d4; }
   #sailingChatForm { display:flex; gap:8px; margin-top:10px; }
   #sailingChatInput { flex:1; min-width:0; padding:8px; background:#183d50; color:#fff; border:1px solid #4c849c; border-radius:6px; }
+  #playerRosterDialog { width:min(420px,94vw); }
+  #playerRosterNames { max-height:55dvh; overflow:auto; list-style:none; }
+  #playerRosterNames li { padding:7px 10px; border-top:1px solid #285166; overflow-wrap:anywhere; }
 
   /* 操作提示 */
   #hint { position:fixed; left:12px; bottom:12px; max-width:calc(100vw - var(--fleet-map-width) - 36px); z-index:10; color:#eaf6ff; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.8; }
@@ -148,6 +151,7 @@
   <div class="chip" id="aimChip">🎯 <span id="aimLabel">手动瞄准</span></div>
   <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置和游戏用户名">👥 多人航行</button>
   <button class="chip" id="sailingChatButton">💬 聊天</button>
+  <button class="chip" id="playerRosterButton">📋 玩家名单</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -250,6 +254,7 @@
     </div>
     <button id="startBtn">单人起航 ⛵</button>
     <button id="multiplayerStart">多人起航 👥</button>
+    <p class="empty">登录后游玩约 30 秒，你的游戏用户名会显示在玩家名单上。</p>
   </div>
 </div>
 
@@ -261,6 +266,13 @@
     <button id="sailingChatSend" type="submit">发送</button>
   </form>
   <p class="empty" id="sailingChatStatus" role="status">仅同一多人航行聊天室的玩家可见。</p>
+</dialog>
+
+<dialog class="sailing-dialog" id="playerRosterDialog" aria-labelledby="playerRosterTitle">
+  <header><h2 id="playerRosterTitle">玩过的玩家</h2><form method="dialog"><button>关闭</button></form></header>
+  <p class="empty" id="playerRosterStatus" role="status"></p>
+  <ul id="playerRosterNames" aria-label="玩家用户名"></ul>
+  <button id="playerRosterMore" class="hidden">载入更多</button>
 </dialog>
 
 <script type="module">
@@ -720,6 +732,13 @@ function init(){
   document.getElementById('sailingMode').addEventListener('click', toggleMultiplayer);
   document.getElementById('sailingChatButton').addEventListener('click', openSailingChat);
   document.getElementById('sailingChatForm').addEventListener('submit', sendSailingChat);
+  document.getElementById('playerRosterButton').addEventListener('click', openPlayerRoster);
+  document.getElementById('playerRosterMore').addEventListener('click', event=>{
+    loadPlayerRoster(event.currentTarget.dataset.cursor || null);
+  });
+  document.getElementById('playerRosterDialog').addEventListener('close', ()=>{
+    playerRosterRequest++;
+  });
 
   document.getElementById('accountChip').addEventListener('click', ()=>{ currentUser ? logoutUser() : openAuth(); });
   document.getElementById('aimChip').addEventListener('click', toggleAim);
@@ -1402,8 +1421,10 @@ function updateCombat(dt){
 /* ======================= 游戏循环 ======================= */
 function animate(){
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const frameSeconds = clock.getDelta();
+  const dt = Math.min(frameSeconds, 0.05);
   const t = clock.elapsedTime;
+  trackRosterPlay(frameSeconds);
 
   // 海面波浪
   const pos = seaMesh.geometry.attributes.position;
@@ -2439,7 +2460,92 @@ function renderSharedComposer(pid, list, composer){
 let nextFleetMapFrame = 0;
 
 function sailingDialogOpen(){
-  return document.getElementById('sailingChatDialog').open;
+  return document.getElementById('sailingChatDialog').open || document.getElementById('playerRosterDialog').open;
+}
+
+const rosterPlay = new Map();
+let playerRosterRequest = 0;
+
+function trackRosterPlay(frameSeconds){
+  if(!started || !currentUser || document.hidden) return;
+  const user = currentUser;
+  let play = rosterPlay.get(user);
+  if(!play){
+    play = {seconds:0, retryAt:30};
+    rosterPlay.set(user,play);
+  }
+  if(play.done || play.pending) return;
+  play.seconds += Math.min(frameSeconds,1);
+  if(play.seconds < play.retryAt) return;
+  recordRosterPlay(user,play);
+}
+
+async function recordRosterPlay(user,play){
+  play.pending = true;
+  try {
+    await commentsRequest('rpc/silk_balls_player_roster', {
+      game_username:user, browser_credential:commentCredential(user), record_play:true
+    });
+    play.done = true;
+    if(currentUser === user && document.getElementById('playerRosterDialog').open){
+      loadPlayerRoster();
+    }
+  } catch(error) {
+    if(error.status === 409){
+      play.done = true;
+      if(currentUser === user && document.getElementById('playerRosterDialog').open){
+        document.getElementById('playerRosterStatus').textContent = '此用户名已绑定其他浏览器。';
+      }
+    } else {
+      play.retryAt = play.seconds + 8;
+    }
+  } finally {
+    play.pending = false;
+  }
+}
+
+function openPlayerRoster(){
+  if(!currentUser){
+    openAuth();
+    return;
+  }
+  keys = {};
+  document.getElementById('playerRosterDialog').showModal();
+  loadPlayerRoster();
+}
+
+async function loadPlayerRoster(cursor = null){
+  const user = currentUser;
+  const request = ++playerRosterRequest;
+  const list = document.getElementById('playerRosterNames');
+  const status = document.getElementById('playerRosterStatus');
+  const more = document.getElementById('playerRosterMore');
+  more.classList.add('hidden');
+  if(!cursor) list.replaceChildren();
+  status.textContent = '正在加载玩家名单…';
+  try {
+    const names = await commentsRequest('rpc/silk_balls_player_roster', {
+      game_username:user, browser_credential:commentCredential(user), after_name:cursor
+    }, true);
+    if(request !== playerRosterRequest) return;
+    for(const name of names) commentElement(list,'li',name);
+    status.textContent = list.childElementCount ? '' : '还没有已登记的玩家。';
+    if(names.length === 100){
+      more.dataset.cursor = names.at(-1);
+      more.textContent = '载入更多';
+      more.classList.remove('hidden');
+    }
+  } catch(error) {
+    if(request !== playerRosterRequest) return;
+    status.textContent = error.status === 403 ? '第一次游玩约 30 秒后即可查看名单。'
+      : error.status === 409 ? '此用户名已绑定其他浏览器。'
+      : '玩家名单暂时无法加载。';
+    if(![403,409].includes(error.status)){
+      more.dataset.cursor = cursor || '';
+      more.textContent = '重试';
+      more.classList.remove('hidden');
+    }
+  }
 }
 
 function drawFleetMap(){
