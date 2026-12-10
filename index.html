@@ -36,7 +36,7 @@
     :root { --fleet-map-width:min(43vw, 172px, 48dvh); }
   }
 
-  #sailingChatButton, #playerRosterButton, #cargoTradeButton, #achievementsButton { pointer-events:auto; }
+  #sailingChatButton, #playerRosterButton, #cargoTradeButton, #achievementsButton, #exitVoyageButton { pointer-events:auto; }
   .sailing-dialog { width:min(820px,94vw); max-height:90vh; padding:16px; border-radius:12px; border:1px solid #4c849c; background:#102c3e; color:#eaf6ff; }
   .sailing-dialog::backdrop { background:rgba(2,16,26,.7); }
   .sailing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -166,6 +166,7 @@
   <button class="chip" id="cargoTradeButton">🤝 船间交易</button>
   <button class="chip" id="achievementsButton">🏆 成就</button>
   <button class="chip" id="playerRosterButton">📋 玩家名单</button>
+  <button class="chip" id="exitVoyageButton">返回主页面</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -762,6 +763,7 @@ function init(){
     toast('🌊 从广州出发，沿海南下探索吧！');
   }
   document.getElementById('startBtn').addEventListener('click', startVoyage);
+  document.getElementById('exitVoyageButton').addEventListener('click', returnToMainPage);
   document.getElementById('multiplayerStart').addEventListener('click', ()=>{
     startVoyage();
     toggleMultiplayer();
@@ -2246,9 +2248,39 @@ function loginUser(){
   toast(`👤 欢迎回来，${u}！`);
   closeAuth(); refreshAccountUI(); refreshPanel();
 }
+function showMainPage(){
+  started = false;
+  waitingForSailingLogin = false;
+  stopMultiplayer();
+  keys = {};
+  vel = 0;
+  aimZoom = false;
+  encounterTimer = 20;
+  fireCd = 0;
+  pirates.forEach(pirate=>scene.remove(pirate.group));
+  pirates = [];
+  projectiles.forEach(projectile=>scene.remove(projectile.mesh));
+  projectiles = [];
+  currentPort = null; currentIsland = null; currentEgg = null;
+  document.getElementById('nearPrompt').style.display = 'none';
+  for(const id of ['portPanel','loreModal','authModal']){
+    document.getElementById(id).classList.add('hidden');
+  }
+  for(const id of ['achievementsDialog','playerRosterDialog']){
+    document.getElementById(id).close();
+  }
+  document.getElementById('overlay').classList.remove('hidden');
+  document.getElementById('startBtn').focus();
+}
+
+function returnToMainPage(){
+  if(!saveProgress()) toast('存档暂未写入，请检查浏览器存储。进度仍在当前页面。');
+  showMainPage();
+}
+
 function logoutUser(){
   if(!saveProgress()){ toast('存档失败，请检查浏览器存储后重试'); return; }
-  stopMultiplayer();
+  showMainPage();
   currentUser=null; try{ localStorage.removeItem(LS_SESS); }catch(e){}
   loadProgress(guestProgress);
   toast('已退出登录');
@@ -2299,7 +2331,7 @@ function sailingStatus(label, active){
 
 function toggleMultiplayer(){
   if(sailingSession){
-    stopMultiplayer();
+    returnToMainPage();
     return;
   }
   if(!currentUser){
@@ -2352,7 +2384,7 @@ async function pollOnlineBoats(session){
   } catch(error) {
     if(sailingSession !== session) return;
     if(error.status === 409 || error.status === 429){
-      stopMultiplayer();
+      returnToMainPage();
       toast(error.status === 409 ? '这个用户名已绑定其他浏览器。' : '多人航行房间已满，请稍后加入。');
       return;
     }
