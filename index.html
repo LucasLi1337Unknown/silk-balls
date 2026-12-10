@@ -36,7 +36,7 @@
     :root { --fleet-map-width:min(43vw, 172px, 48dvh); }
   }
 
-  #sailingChatButton, #playerRosterButton, #cargoTradeButton { pointer-events:auto; }
+  #sailingChatButton, #playerRosterButton, #cargoTradeButton, #achievementsButton { pointer-events:auto; }
   .sailing-dialog { width:min(820px,94vw); max-height:90vh; padding:16px; border-radius:12px; border:1px solid #4c849c; background:#102c3e; color:#eaf6ff; }
   .sailing-dialog::backdrop { background:rgba(2,16,26,.7); }
   .sailing-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
@@ -54,6 +54,12 @@
   #cargoTradeOffers { max-height:42dvh; overflow:auto; }
   #cargoTradeOffers > div { padding:8px 0; border-bottom:1px solid #285166; }
   #cargoTradeOffers button { margin:4px 6px 0 0; }
+  #achievementsDialog { width:min(560px,94vw); }
+  #achievementList { display:grid; gap:7px; }
+  .achievement-row { padding:9px 10px; background:#14384d; border-radius:7px; }
+  .achievement-row h3 { font-size:14px; color:#eaf6ff; }
+  .achievement-row p { margin-top:4px; font-size:12px; color:#c4dbe8; }
+  .achievement-row .achievement-earned { color:#81e9d4; }
   #playerRosterDialog { width:min(420px,94vw); }
   #playerRosterNames { max-height:55dvh; overflow:auto; list-style:none; }
   #playerRosterNames li { padding:7px 10px; border-top:1px solid #285166; overflow-wrap:anywhere; }
@@ -158,6 +164,7 @@
   <button class="chip" id="sailingMode" aria-pressed="false" title="在多人航行中与其他玩家共享船只位置和游戏用户名">👥 多人航行</button>
   <button class="chip" id="sailingChatButton">💬 聊天</button>
   <button class="chip" id="cargoTradeButton">🤝 船间交易</button>
+  <button class="chip" id="achievementsButton">🏆 成就</button>
   <button class="chip" id="playerRosterButton">📋 玩家名单</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
@@ -286,6 +293,12 @@
     <button id="cargoTradeSend" type="submit">发出交易邀请</button>
   </form>
   <p class="empty" id="cargoTradeStatus" role="status"></p>
+</dialog>
+
+<dialog class="sailing-dialog" id="achievementsDialog" aria-labelledby="achievementsTitle">
+  <header><h2 id="achievementsTitle">航海成就</h2><form method="dialog"><button>关闭</button></form></header>
+  <p class="empty" id="achievementSummary" role="status"></p>
+  <div id="achievementList"></div>
 </dialog>
 
 <dialog class="sailing-dialog" id="playerRosterDialog" aria-labelledby="playerRosterTitle">
@@ -587,6 +600,8 @@ const player = {
   relation: {}, // id -> 0..3
   visited: {},
   tradePending: null,
+  achievements: {},
+  achievementEvents: {},
   flags: 0, // 殖民地旗帜
 };
 
@@ -645,6 +660,7 @@ const eyeShapes = {
   calm: 'M13 39 C10 25 20 15 34 15 C48 15 56 27 54 40 C52 53 43 61 30 60 C19 59 13 51 13 39 Z',
   happy: 'M10 51 C14 26 23 15 34 15 C47 15 54 29 56 51 Q34 41 10 51 Z',
   laughing: 'M8 48 C17 23 28 18 36 22 C46 24 54 34 58 48 Q34 34 8 48 Z',
+  angry: 'M14 25 Q18 22 23 25 L52 34 Q56 36 54 43 C50 56 36 61 24 55 C14 50 10 37 14 25 Z',
   puzzled: 'M12 33 Q37 32 52 18 C60 38 54 57 36 60 C17 62 8 47 12 33 Z',
   suspicious: 'M8 36 Q32 33 58 31 L54 48 Q32 44 11 48 Z',
   unimpressed: 'M8 33 Q31 41 58 39 Q50 55 32 54 Q15 52 8 33 Z',
@@ -654,7 +670,7 @@ const eyeShapes = {
   wink: 'M14 32 Q34 37 52 48 M14 56 Q30 45 52 48'
 };
 const faceEyes = {
-  calm:['calm','calm'], happy:['happy','happy'], laughing:['laughing','laughing'],
+  angry:['angry','angry'], calm:['calm','calm'], happy:['happy','happy'], laughing:['laughing','laughing'],
   puzzled:['calm','puzzled'], suspicious:['suspicious','suspicious'],
   unimpressed:['unimpressed','unimpressed'], worried:['worried','worried'],
   surprised:['surprised','surprised'], startled:['tiny','tiny'], playful:['wink','happy']
@@ -756,6 +772,7 @@ function init(){
   document.getElementById('cargoTradeForm').addEventListener('submit', submitCargoOffer);
   document.getElementById('sailingChatForm').addEventListener('submit', sendSailingChat);
   document.getElementById('playerRosterButton').addEventListener('click', openPlayerRoster);
+  document.getElementById('achievementsButton').addEventListener('click', openAchievements);
   document.getElementById('playerRosterMore').addEventListener('click', event=>{
     loadPlayerRoster(event.currentTarget.dataset.cursor || null);
   });
@@ -776,6 +793,7 @@ function init(){
   window.addEventListener('pagehide', saveProgress);
   document.addEventListener('visibilitychange', ()=>{ if(document.hidden) saveProgress(); });
   setInterval(saveProgress, 1000);
+  setInterval(syncAchievements, 12000);
   updateHUD();
   refreshAccountUI();
   refreshAimUI();
@@ -1170,15 +1188,9 @@ function createPirateBall(color, radius){
   const g = new THREE.Group();
   const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 18), new THREE.MeshStandardMaterial({ color, roughness:0.85 }));
   ball.castShadow = true; g.add(ball); g.userData.ball = ball;
-  const rimGeo = new THREE.SphereGeometry(radius*0.16, 10, 8);
-  const whiteGeo = new THREE.SphereGeometry(radius*0.135, 10, 8);
-  const rimMat = new THREE.MeshStandardMaterial({ color:0x333333, roughness:0.8 });
-  const wm = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.7 });
-  [-0.28, 0.28].forEach(dx=>{
-    const rim = new THREE.Mesh(rimGeo, rimMat); rim.position.set(dx*radius, radius*0.15, radius*0.80);
-    const w = new THREE.Mesh(whiteGeo, wm); w.scale.set(0.82,1.18,1); w.position.set(dx*radius, radius*0.15, radius*0.78);
-    g.add(rim); g.add(w);
-  });
+  const face = makeFace(radius,'angry');
+  g.add(face);
+  g.userData.face = face;
   return g;
 }
 
@@ -1204,6 +1216,22 @@ function spawnPirate(shared){
   const group = new THREE.Group();
   const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2*cfg.scale, 0.9, 4.2*cfg.scale), new THREE.MeshStandardMaterial({ color:0x111111, roughness:0.9 }));
   hull.position.y = 0.5; group.add(hull);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,3.8*cfg.scale,8),
+    new THREE.MeshStandardMaterial({color:0x4c3026}));
+  mast.position.set(.4,2*cfg.scale,-1.3*cfg.scale);
+  group.add(mast);
+  const pennantShape = new THREE.Shape();
+  pennantShape.moveTo(0,0);
+  pennantShape.lineTo(1.6,0);
+  pennantShape.lineTo(1.22,-.31);
+  pennantShape.lineTo(1.6,-.65);
+  pennantShape.lineTo(0,-.65);
+  pennantShape.closePath();
+  const pennant = new THREE.Mesh(new THREE.ShapeGeometry(pennantShape),
+    new THREE.MeshStandardMaterial({color:0x511623,side:THREE.DoubleSide}));
+  pennant.position.set(.4,3.9*cfg.scale,-1.3*cfg.scale);
+  pennant.rotation.y = Math.PI/3;
+  group.add(pennant);
   const ball = createPirateBall(cfg.color, radius);
   ball.position.y = 1.7; group.add(ball);
   const bar = makeHealthBar(2.6*cfg.scale);
@@ -1263,6 +1291,7 @@ function damagePirate(p, dmg){
 }
 
 function defeatPirate(p){
+  player.achievementEvents.pirate_win = true;
   const reward = p.cfg.reward[0] + Math.floor(Math.random()*(p.cfg.reward[1]-p.cfg.reward[0]));
   player.gold += reward;
   toast(`🏴‍☠️ 击沉${p.cfg.name}！缴获 ${reward} 金币`);
@@ -1843,9 +1872,11 @@ function buyGood(gid, name, emoji, price){
 }
 
 function sellGood(gid, name, price, isCN){
+  player.achievementEvents.port_sale = true;
   player.gold += price;
   player.cargo[gid] -= 1;
   if(player.cargo[gid]<=0) delete player.cargo[gid];
+  updateHUD();
   toast(`卖出 ${name}，+${price} 金币`);
   refreshPanel();
   if(CN_LORE[gid] || GLOBAL_LORE[gid]) showLore(gid);
@@ -2072,6 +2103,7 @@ function upgradeSpeed(){ if(player.speedLevel<SPEED_MAX){ player.speedLevel++; t
 
 /* ---------- HUD / 小地图 ---------- */
 function updateHUD(){
+  unlockAchievements();
   document.getElementById('hudGold').textContent = player.gold;
   document.getElementById('hudCargo').textContent = `${cargoCount()}/${player.cargoMax}`;
   document.getElementById('hudSpeed').textContent = (1 + player.speedLevel*0.3).toFixed(1);
@@ -2337,7 +2369,9 @@ let sharedPirate = null;
 function clearSharedPirate(){
   if(!sharedPirate) return;
   scene.remove(sharedPirate.group);
+  const face = sharedPirate.ball.userData.face;
   sharedPirate.group.traverse(part=>{
+    if(part===face) return;
     part.geometry?.dispose();
     part.material?.dispose();
   });
@@ -2348,6 +2382,10 @@ function syncSharedPirate(row){
   if(!row || row.hp<=0){
     if(sharedPirate && row?.id===sharedPirate.id && row.hp<=0){
       toast('🏴‍☠️ 多人海盗船已被击沉！');
+      if(sailingSession?.foughtPirate===row.id){
+        player.achievementEvents.coop_win = true;
+        updateHUD();
+      }
     }
     clearSharedPirate();
     return;
@@ -2372,7 +2410,16 @@ function sendSharedPirateHit(id){
   const session = sailingSession;
   if(!session || session.hitBusy) return;
   session.hitBusy = true;
-  coopRequest(session,'hit',{id}).catch(()=>{}).finally(()=>{session.hitBusy = false;});
+  const before = sharedPirate?.hp;
+  coopRequest(session,'hit',{id}).then(({pirate})=>{
+    if(sailingSession!==session || pirate?.id!==id) return;
+    if(pirate.hp<before) session.foughtPirate = id;
+    if(sharedPirate?.id===id && pirate.hp<=sharedPirate.hp) syncSharedPirate(pirate);
+    else if(pirate.hp===0 && session.foughtPirate===id){
+      player.achievementEvents.coop_win = true;
+      updateHUD();
+    }
+  }).catch(()=>{}).finally(()=>{session.hitBusy = false;});
 }
 
 function cargoTradeGoods(){
@@ -2490,7 +2537,11 @@ function settleCargoTrade(pending,accepted){
   const previous = player.cargo[good];
   player.cargo[good] = (previous || 0)+1;
   player.tradePending = null;
+  const previousTradeEvent = player.achievementEvents.cargo_swap;
+  if(accepted) player.achievementEvents.cargo_swap = true;
   if(!saveProgress()){
+    if(previousTradeEvent === undefined) delete player.achievementEvents.cargo_swap;
+    else player.achievementEvents.cargo_swap = previousTradeEvent;
     if(previous===undefined) delete player.cargo[good];
     else player.cargo[good] = previous;
     player.tradePending = pending;
@@ -2723,7 +2774,104 @@ let nextFleetMapFrame = 0;
 
 function sailingDialogOpen(){
   return document.getElementById('sailingChatDialog').open || document.getElementById('playerRosterDialog').open
-    || document.getElementById('cargoTradeDialog').open;
+    || document.getElementById('cargoTradeDialog').open || document.getElementById('achievementsDialog').open;
+}
+
+const achievementCatalog = [
+  {id:'first_port', title:'初探海路', description:'发现第 1 个海外港口。', gold:30, ready:()=>Object.keys(player.discovered).length>=1},
+  {id:'five_ports', title:'沿海商旅', description:'发现 5 个海外港口。', gold:80, ready:()=>Object.keys(player.discovered).length>=5},
+  {id:'ten_ports', title:'远洋航海家', description:'发现 10 个海外港口。', gold:150, ready:()=>Object.keys(player.discovered).length>=10},
+  {id:'three_friends', title:'海上友谊', description:'与 3 个海外港口建立友好关系。', gold:120, ready:()=>Object.values(player.relation).filter(n=>n>0).length>=3},
+  {id:'port_sale', title:'第一桶金', description:'在港口成功卖出一件货物。', gold:40},
+  {id:'pirate_win', title:'单船破敌', description:'在单人航行中击沉一艘海盗船。', gold:100},
+  {id:'coop_win', title:'并肩迎敌', description:'命中一艘多人海盗船，并参与将它击沉。', gold:140},
+  {id:'cargo_swap', title:'以物易物', description:'与另一位玩家完成一次船间交易。', gold:70},
+  {id:'island_flag', title:'荒岛据点', description:'在一座无人岛插旗并建立据点。', gold:110, ready:()=>islands.some(island=>island.colonized)}
+];
+let achievementStats = null;
+const achievementUploads = new Map();
+
+function unlockAchievements(){
+  const earned = achievementCatalog.filter(item=>!player.achievements[item.id]
+    && (item.ready ? item.ready() : player.achievementEvents[item.id]));
+  if(!earned.length) return;
+  const reward = earned.reduce((total,item)=>total+item.gold,0);
+  earned.forEach(item=>{player.achievements[item.id]=true;});
+  player.gold += reward;
+  if(!saveProgress()){
+    earned.forEach(item=>{delete player.achievements[item.id];});
+    player.gold -= reward;
+    return;
+  }
+  for(const item of earned) toast('🏆 '+item.title+' · +'+item.gold+' 金币');
+  if(document.getElementById('achievementsDialog').open) renderAchievements();
+  syncAchievements();
+}
+
+async function syncAchievements(){
+  const user = currentUser;
+  if(!user || !rosterPlay.get(user)?.done) return;
+  const unlocked = achievementCatalog.filter(item=>player.achievements[item.id]).map(item=>item.id);
+  if(!unlocked.length) return;
+  const key = unlocked.join(',');
+  const previous = achievementUploads.get(user);
+  if(previous?.busy || previous?.sent===key) return;
+  const upload = {busy:true,sent:previous?.sent};
+  achievementUploads.set(user,upload);
+  try {
+    await commentsRequest('rpc/silk_balls_record_achievements',{
+      game_username:user, browser_credential:commentCredential(user), unlocked
+    });
+    upload.sent = key;
+    if(document.getElementById('achievementsDialog').open) refreshAchievementStats();
+  } catch(e) {
+    // Retry after the online connection or roster registration recovers.
+  } finally {
+    upload.busy = false;
+  }
+}
+
+function openAchievements(){
+  keys = {};
+  unlockAchievements();
+  renderAchievements();
+  document.getElementById('achievementsDialog').showModal();
+  refreshAchievementStats();
+}
+
+async function refreshAchievementStats(){
+  try {
+    achievementStats = await commentsRequest('rpc/silk_balls_achievement_stats',{ },true);
+  } catch(e) {
+    achievementStats = null;
+  }
+  if(document.getElementById('achievementsDialog').open) renderAchievements();
+}
+
+function renderAchievements(){
+  const list = document.getElementById('achievementList');
+  const summary = document.getElementById('achievementSummary');
+  const earned = achievementCatalog.filter(item=>player.achievements[item.id]).length;
+  const total = achievementStats?.players;
+  summary.textContent = '已解锁 '+earned+' / '+achievementCatalog.length+
+    (total ? ' · 解锁率按 '+total+' 位登记玩家计算，越稀有星级越高。' : ' · 在线统计暂不可用。');
+  list.replaceChildren();
+  for(const item of achievementCatalog){
+    const row = commentElement(list,'article','','achievement-row');
+    const unlocked = !!player.achievements[item.id];
+    commentElement(row,'h3',(unlocked ? '✓ ' : '')+item.title,unlocked ? 'achievement-earned' : '');
+    commentElement(row,'p',item.description);
+    const reward = (unlocked ? '已获得 ' : '奖励 ') + item.gold+' 金币';
+    if(!total){
+      commentElement(row,'p',reward+' · 获得人数与解锁率暂无');
+      continue;
+    }
+    const count = achievementStats.counts[item.id] || 0;
+    const rate = count/total*100;
+    const stars = rate>=70 ? 1 : rate>=40 ? 2 : rate>=20 ? 3 : rate>=5 ? 4 : 5;
+    const rateLabel = rate>0 && rate<.1 ? '<0.1%' : rate.toLocaleString('zh-CN',{maximumFractionDigits:1})+'%';
+    commentElement(row,'p',reward+' · '+count+' 人获得 · '+rateLabel+' · 稀有度 '+stars+'/5');
+  }
 }
 
 const rosterPlay = new Map();
@@ -2750,6 +2898,7 @@ async function recordRosterPlay(user,play){
       game_username:user, browser_credential:commentCredential(user), record_play:true
     });
     play.done = true;
+    if(currentUser === user) syncAchievements();
     if(currentUser === user && document.getElementById('playerRosterDialog').open){
       loadPlayerRoster();
     }
