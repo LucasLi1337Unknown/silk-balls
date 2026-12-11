@@ -143,6 +143,21 @@
   .intro .rules { text-align:left; background:rgba(255,255,255,.06); border-radius:14px; padding:16px 20px; margin:18px 0; font-size:14px; line-height:1.9; }
   #startBtn { font-size:18px; padding:12px 34px; background:#b8860b; border-radius:12px; }
   #startBtn:hover { background:#d4a017; }
+  /* 服饰船装商店 */
+  #shopChip { pointer-events:auto; cursor:pointer; }
+  .shop-balance { font-size:15px; color:#ffd76a; margin:6px 0 14px; }
+  .shop-sec { margin-bottom:18px; }
+  .shop-sec h3 { font-size:15px; color:#ffd76a; margin-bottom:8px; border-bottom:1px solid rgba(140,210,255,.25); padding-bottom:6px; }
+  .shop-grid { display:grid; gap:10px; }
+  .shop-card { background:rgba(255,255,255,.06); border:1px solid rgba(140,210,255,.18); border-radius:12px; padding:12px; }
+  .shop-card .sc-name { font-size:15px; margin-bottom:3px; }
+  .shop-card .sc-desc { font-size:12px; color:#9fcbe0; line-height:1.6; min-height:38px; }
+  .shop-card .sc-foot { display:flex; align-items:center; justify-content:space-between; margin-top:9px; gap:8px; }
+  .shop-card .sc-price { color:#9fe0ff; font-size:13px; }
+  .shop-card.owned { border-color:rgba(255,215,106,.5); }
+  .shop-card.worn { background:rgba(255,215,106,.12); border-color:#ffd76a; }
+  #shopModal { width:min(820px,94vw); max-height:90dvh; overflow:auto; }
+  .shop-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr)); }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -167,6 +182,7 @@
   <button class="chip" id="achievementsButton">🏆 成就</button>
   <button class="chip" id="playerRosterButton">📋 玩家名单</button>
   <button class="chip" id="exitVoyageButton">返回主页面</button>
+  <button class="chip" id="shopChip">🛍️ 服饰船装店</button>
   <div id="camBar">
     <button data-cam="follow" class="active">自由视角</button>
     <button data-cam="top">俯视</button>
@@ -294,6 +310,27 @@
     <button id="cargoTradeSend" type="submit">发出交易邀请</button>
   </form>
   <p class="empty" id="cargoTradeStatus" role="status"></p>
+</dialog>
+
+<!-- 服饰船装商店弹窗 -->
+<dialog class="sailing-dialog" id="shopModal" aria-labelledby="shopTitle">
+  <header>
+    <h2 id="shopTitle">🛍️ 服饰船装店</h2>
+    <form method="dialog"><button>关闭商店</button></form>
+  </header>
+  <div class="shop-balance">💰 当前金币：<b id="shopGold">0</b>　·　所购装扮即时穿戴，可随时卸下</div>
+  <div class="shop-sec">
+    <h3>🎩 帽子头饰</h3>
+    <div class="shop-grid" id="shopHats"></div>
+  </div>
+  <div class="shop-sec">
+    <h3>🧣 随身配件</h3>
+    <div class="shop-grid" id="shopAccs"></div>
+  </div>
+  <div class="shop-sec">
+    <h3>🚢 船身涂装</h3>
+    <div class="shop-grid" id="shopSkins"></div>
+  </div>
 </dialog>
 
 <dialog class="sailing-dialog" id="achievementsDialog" aria-labelledby="achievementsTitle">
@@ -580,6 +617,31 @@ let hazards = [];
 const ISLAND_COUNT = 8;
 const CHEST_CHANCE = 0.6;
 const FLAG_COST = 300;
+
+/* ======================= 服饰船装商店（中国文化主题） ======================= */
+const SHOP = {
+  hats: {
+    'h-douli':    { name:'竹编斗笠', emoji:'🪖', cost:300, desc:'箬竹编成的宽檐斗笠，遮风挡雨，行商海上常见。' },
+    'h-scarlet':  { name:'红巾束发', emoji:'🎀', cost:250, desc:'大红色布巾扎成发髻，鲜亮醒目，取鸿运当头之意。' },
+    'h-official': { name:'乌纱官帽', emoji:'👒', cost:600, desc:'明式乌纱帽，黑纱为顶、两侧展角，端庄体面。' },
+    'h-turban':   { name:'祥云幞头', emoji:'🎩', cost:700, desc:'黑缎幞头配云纹软角，雅士风范。' },
+    'h-zhuangyuan':{name:'状元红帽', emoji:'🎓', cost:900, desc:'红绒顶、金边双翅，科举及第、金榜题名之兆。' },
+  },
+  accs: {
+    'a-ribbon': { name:'如意绶带', emoji:'🎗️', cost:300, desc:'朱红如意绶带披肩，随风飘舞，寓意吉祥顺遂。' },
+    'a-yupei':  { name:'温润玉佩', emoji:'🧿', cost:400, desc:'半透青玉玉环佩于身侧，君子无故玉不去身。' },
+    'a-cloak':  { name:'玄色披风', emoji:'🧥', cost:600, desc:'黑外红里的披风，背后垂落，迎风御浪。' },
+    'a-lantern':{ name:'船首红灯笼', emoji:'🏮', cost:350, desc:'桅旁高悬红灯笼，夜间引航、喜气盈舟。' },
+  },
+  skins: {
+    's-default': { name:'原木帆船', emoji:'⛵', cost:0,    desc:'寻常木色船体与白帆，商船本色。', hull:0x6b4226, bow:0x7a4e2e, sail:0xf5efe0 },
+    's-bamboo':  { name:'竹青涂装', emoji:'🎋', cost:600,  desc:'竹青漆色船体，清新坚韧，如翠竹破浪。', hull:0x4f7d5a, bow:0x5d8f68, sail:0xf2f0dc },
+    's-red':     { name:'朱砂红船', emoji:'🚢', cost:800,  desc:'中国朱红漆船体，白帆映衬，喜庆堂皇。', hull:0xa83226, bow:0xbb4436, sail:0xf7f1e6 },
+    's-blue':    { name:'青花蓝帆', emoji:'🫖', cost:800,  desc:'取瓷器青花之蓝，深蓝海船配白帆描青。', hull:0x2b5f8a, bow:0x356f9c, sail:0xf3f5f0 },
+    's-dragon':  { name:'黑金夔龙', emoji:'🐉', cost:1500, desc:'黑底金边夔龙纹，华贵威严，旗舰气派。', hull:0x24262b, bow:0x33363d, sail:0xe8d9a0 },
+  },
+};
+
 let islands = [];
 let currentIsland = null;
 let egg = null;          // 美国球彩蛋
@@ -601,6 +663,7 @@ const player = {
   relation: {}, // id -> 0..3
   visited: {},
   tradePending: null,
+  wardrobe: { owned:['s-default'], hat:null, acc:null, skin:'s-default' },
   achievements: {},
   achievementEvents: {},
   flags: 0, // 殖民地旗帜
@@ -774,6 +837,7 @@ function init(){
   document.getElementById('cargoTradeForm').addEventListener('submit', submitCargoOffer);
   document.getElementById('sailingChatForm').addEventListener('submit', sendSailingChat);
   document.getElementById('playerRosterButton').addEventListener('click', openPlayerRoster);
+  document.getElementById('shopChip').addEventListener('click', openShop);
   document.getElementById('achievementsButton').addEventListener('click', openAchievements);
   document.getElementById('playerRosterMore').addEventListener('click', event=>{
     loadPlayerRoster(event.currentTarget.dataset.cursor || null);
@@ -999,6 +1063,7 @@ function createShip(remote = false){
   g.add(china);
   g.userData.china = china;
   if(remote) return g;
+  Object.assign(g.userData, { hull, bow, sail });
   // 船头瞄准虚线（手动瞄准）
   const aimGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0.6, 2.6), new THREE.Vector3(0, 0.6, 13)
@@ -1008,6 +1073,219 @@ function createShip(remote = false){
   g.add(aimLine);
   g.userData.aimLine = aimLine;
   return g;
+}
+
+/* ======================= 服饰船装：3D 模型与穿戴 ======================= */
+function _mat(color, opts={}){ return new THREE.MeshStandardMaterial(Object.assign({ color, roughness:0.75 }, opts)); }
+
+function makeHatModel(id, R){
+  const g = new THREE.Group();
+  switch(id){
+    case 'h-douli': {
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(R*0.78, R*0.05, 8, 20), _mat(0xd8c48a));
+      brim.rotation.x = Math.PI/2; brim.position.y = R*0.06; g.add(brim);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(R*0.7, R*0.55, 18), _mat(0xe6d39a));
+      cone.position.y = R*0.28; g.add(cone);
+      break;
+    }
+    case 'h-scarlet': {
+      const band = new THREE.Mesh(new THREE.SphereGeometry(R*0.34, 14, 10), _mat(0xc0392b));
+      band.scale.set(1,0.5,1); band.position.y = R*0.08; g.add(band);
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(R*0.17, 12, 10), _mat(0xc0392b));
+      bun.position.y = R*0.32; g.add(bun);
+      break;
+    }
+    case 'h-official': {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(R*0.4, R*0.46, R*0.28, 16), _mat(0x1d2024));
+      top.position.y = R*0.16; g.add(top);
+      [-1,1].forEach(side=>{
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(R*0.36, R*0.05, R*0.13), _mat(0x1d2024));
+        wing.position.set(side*R*0.5, R*0.14, 0); g.add(wing);
+      });
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(R*0.07, 10, 8), _mat(0xffd76a,{metalness:0.4,roughness:0.3}));
+      gem.position.y = R*0.33; g.add(gem);
+      break;
+    }
+    case 'h-turban': {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(R*0.36, R*0.4, R*0.3, 16), _mat(0x2a2d33));
+      cap.position.y = R*0.17; g.add(cap);
+      [-1,1].forEach(side=>{
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(R*0.1, R*0.26, R*0.05), _mat(0x2a2d33));
+        tail.position.set(side*R*0.28, R*0.05, -R*0.28); tail.rotation.x = -0.3; g.add(tail);
+      });
+      break;
+    }
+    case 'h-zhuangyuan': {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(R*0.38, R*0.44, R*0.3, 16), _mat(0xb03024));
+      top.position.y = R*0.17; g.add(top);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(R*0.42, R*0.045, 8, 18), _mat(0xffd76a,{metalness:0.4,roughness:0.3}));
+      rim.rotation.x = Math.PI/2; rim.position.y = R*0.04; g.add(rim);
+      [-1,1].forEach(side=>{
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(R*0.34, R*0.05, R*0.12), _mat(0xb03024));
+        wing.position.set(side*R*0.5, R*0.16, 0); g.add(wing);
+      });
+      break;
+    }
+  }
+  return g;
+}
+
+function makeAccModel(id, R){
+  const g = new THREE.Group();
+  switch(id){
+    case 'a-ribbon': {
+      [-1,1].forEach(side=>{
+        const band = new THREE.Mesh(new THREE.BoxGeometry(R*0.1, R*0.62, R*0.04), _mat(0xc0392b));
+        band.position.set(side*R*0.42, -R*0.05, R*0.72); band.rotation.z = side*0.18; g.add(band);
+      });
+      break;
+    }
+    case 'a-yupei': {
+      const jade = new THREE.Mesh(new THREE.TorusGeometry(R*0.16, R*0.05, 10, 18), _mat(0x5fbf8a,{transparent:true, opacity:0.85, roughness:0.35}));
+      jade.position.set(-R*0.86, -R*0.12, R*0.18); g.add(jade);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(R*0.02, R*0.02, R*0.3, 6), _mat(0x8a6a3a));
+      cord.position.set(-R*0.82, R*0.12, R*0.18); g.add(cord);
+      break;
+    }
+    case 'a-cloak': {
+      const cloak = new THREE.Mesh(new THREE.ConeGeometry(R*0.8, R*1.5, 14), _mat(0x2b2d33));
+      cloak.position.set(0, -R*0.15, -R*0.62); cloak.scale.set(1, 1, 0.35); g.add(cloak);
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(R*0.6, R*1.2, 14), _mat(0xc0392b));
+      inner.position.set(0, -R*0.12, -R*0.7); inner.scale.set(1, 1, 0.3); g.add(inner);
+      break;
+    }
+  }
+  return g;
+}
+
+function makeLantern(R){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(R*0.18, 12, 10), _mat(0xd0342c,{emissive:0x5a100c, emissiveIntensity:0.4}));
+  body.scale.set(1,1.25,1); g.add(body);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(R*0.08,R*0.08,R*0.06,10), _mat(0x8a6a3a,{metalness:0.4}));
+  top.position.y = R*0.24; g.add(top);
+  const tassel = new THREE.Mesh(new THREE.CylinderGeometry(R*0.02,R*0.02,R*0.18,6), _mat(0xffd76a));
+  tassel.position.y = -R*0.28; g.add(tassel);
+  g.position.set(R*0.9, 2.6, -0.4);
+  return g;
+}
+
+function applyWardrobe(){
+  if(!ship) return;
+  const china = ship.userData.china;
+  for(const parent of [china, ship]){
+    for(const key of ['__hat','__acc','__lantern']){
+      const model = parent.userData[key];
+      if(!model) continue;
+      parent.remove(model);
+      model.traverse(part=>{
+        part.geometry?.dispose();
+        part.material?.dispose();
+      });
+      delete parent.userData[key];
+    }
+  }
+  const R = 0.9;
+  if(player.wardrobe.hat){
+    const h = makeHatModel(player.wardrobe.hat, R);
+    h.position.y = R*0.96; china.add(h); china.userData.__hat = h;
+  }
+  if(player.wardrobe.acc){
+    if(player.wardrobe.acc==='a-lantern'){
+      const l = makeLantern(R); ship.add(l); ship.userData.__lantern = l;
+    } else {
+      const a = makeAccModel(player.wardrobe.acc, R); china.add(a); china.userData.__acc = a;
+    }
+  }
+  applyShipSkin(player.wardrobe.skin);
+}
+
+function applyShipSkin(id){
+  const s = SHOP.skins[id]; if(!s || !ship) return;
+  ship.userData.hull.material.color.set(s.hull);
+  ship.userData.bow.material.color.set(s.bow);
+  ship.userData.sail.material.color.set(s.sail);
+}
+
+function openShop(){
+  keys = {};
+  renderShop();
+  document.getElementById('shopModal').showModal();
+}
+
+function renderShop(){
+  document.getElementById('shopGold').textContent = player.gold;
+  renderShopGrid('shopHats','hats');
+  renderShopGrid('shopAccs','accs');
+  renderShopGrid('shopSkins','skins');
+}
+
+function renderShopGrid(elId, cat){
+  const box = document.getElementById(elId); box.innerHTML = '';
+  Object.entries(SHOP[cat]).forEach(([id,item])=>{
+    const owned = player.wardrobe.owned.includes(id);
+    const worn = cat==='skins' ? player.wardrobe.skin===id
+              : cat==='hats'  ? player.wardrobe.hat===id
+              : player.wardrobe.acc===id;
+    const card = document.createElement('div');
+    card.className = 'shop-card' + (owned?' owned':'') + (worn?' worn':'');
+    const name = document.createElement('div'); name.className='sc-name'; name.textContent = `${item.emoji} ${item.name}`;
+    const desc = document.createElement('div'); desc.className='sc-desc'; desc.textContent = item.desc;
+    const foot = document.createElement('div'); foot.className='sc-foot';
+    const price = document.createElement('span'); price.className='sc-price';
+    price.textContent = item.cost===0 ? '初始款式' : `💰 ${item.cost}`;
+    const btn = document.createElement('button');
+    if(!owned){
+      btn.textContent='购买'; btn.disabled = player.gold<item.cost;
+      btn.onclick = ()=>buyShopItem(cat,id);
+    } else if(worn){
+      btn.textContent = cat==='skins' ? '当前涂装' : '卸下';
+      if(cat==='skins') btn.disabled = true; else btn.onclick = ()=>unequipShopItem(cat);
+    } else {
+      btn.textContent='穿戴';
+      btn.onclick = ()=>equipShopItem(cat,id);
+    }
+    foot.appendChild(price); foot.appendChild(btn);
+    card.appendChild(name); card.appendChild(desc); card.appendChild(foot);
+    box.appendChild(card);
+  });
+}
+
+function buyShopItem(category, id){
+  const item = SHOP[category][id];
+  if(player.wardrobe.owned.includes(id)) return;
+  if(player.gold < item.cost){
+    toast('💰 金币不足，无法购买。');
+    return;
+  }
+  const owned = [...player.wardrobe.owned, id];
+  changeWardrobe(category, id, owned, item.cost, `✨ 已购入 ${item.emoji} ${item.name}！`);
+}
+
+function equipShopItem(category, id){
+  if(!player.wardrobe.owned.includes(id)) return;
+  changeWardrobe(category, id, player.wardrobe.owned, 0, `✅ 已穿戴 ${SHOP[category][id].name}`);
+}
+
+function unequipShopItem(category){
+  changeWardrobe(category, null, player.wardrobe.owned, 0, '↩️ 已卸下装扮。');
+}
+
+function changeWardrobe(category, id, owned, cost, message){
+  const slot = { hats:'hat', accs:'acc', skins:'skin' }[category];
+  const previousWardrobe = player.wardrobe;
+  player.wardrobe = { ...previousWardrobe, owned, [slot]:id };
+  player.gold -= cost;
+  if(!saveProgress()){
+    player.wardrobe = previousWardrobe;
+    player.gold += cost;
+    toast('存档失败，请检查浏览器储存后重试。');
+    return;
+  }
+  applyWardrobe();
+  updateHUD();
+  renderShop();
+  toast(message);
 }
 
 /* ---------- 云 ---------- */
@@ -2155,6 +2433,7 @@ function loadProgress(save){
   pirates.forEach(p=>scene.remove(p.group)); pirates = [];
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles = [];
   Object.assign(player, JSON.parse(initialPlayer), save?.player);
+  applyWardrobe();
   if(!save?.ship) player.hp = player.maxHp;
   heading = save?.ship?.heading ?? 0;
   ship.position.set(save?.ship?.x ?? CN_HOME.x, 0, save?.ship?.z ?? CN_HOME.z+8.5);
@@ -2266,7 +2545,7 @@ function showMainPage(){
   for(const id of ['portPanel','loreModal','authModal']){
     document.getElementById(id).classList.add('hidden');
   }
-  for(const id of ['achievementsDialog','playerRosterDialog']){
+  for(const id of ['shopModal','achievementsDialog','playerRosterDialog']){
     document.getElementById(id).close();
   }
   document.getElementById('overlay').classList.remove('hidden');
@@ -2806,7 +3085,8 @@ let nextFleetMapFrame = 0;
 
 function sailingDialogOpen(){
   return document.getElementById('sailingChatDialog').open || document.getElementById('playerRosterDialog').open
-    || document.getElementById('cargoTradeDialog').open || document.getElementById('achievementsDialog').open;
+    || document.getElementById('cargoTradeDialog').open || document.getElementById('achievementsDialog').open
+    || document.getElementById('shopModal').open;
 }
 
 const achievementCatalog = [
