@@ -185,6 +185,7 @@
 #voyageProfile { pointer-events:auto; }
 @media(max-width:660px) { .harbor-hero { grid-template-columns:1fr; } .harbor-art { max-width:350px; } }
 .showcase-option { display:block; margin:6px 0; } #captainShowcase { margin:16px 0; }
+.harbor button:disabled { opacity:.55; cursor:default; } #harborEngineStatus { margin-top:12px; }
 </style>
 </head>
 <body>
@@ -316,6 +317,7 @@
           <button id="startBtn" data-en="Sail solo">单人起航</button>
           <button id="multiplayerStart" data-en="Sail with others">多人起航</button>
         </div>
+        <p id="harborEngineStatus" role="status" hidden data-en="This browser could not start WebGL. Your profile and wardrobe are still available here.">此浏览器无法启动 WebGL。你仍然可以打开个人信息和装扮。</p>
         <details class="harbor-guide"><summary data-en="Captain’s guide">船长指南</summary>
           <p data-en="WASD or arrows to sail · E to dock · J to fire · V to change camera. Visit ports to trade and upgrade, and explore islands for treasure.">WASD 或方向键航行 · E 靠港 · J 开炮 · V 切换视角。靠港交易或升级船只，探索小岛寻找宝藏。</p>
         </details>
@@ -806,11 +808,18 @@ function init(){
   camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 600);
   camera.position.set(CN_HOME.x, 16, CN_HOME.z+14);
 
-  renderer = new THREE.WebGLRenderer({ antialias:true });
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  document.getElementById('game').appendChild(renderer.domElement);
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.getElementById('game').appendChild(renderer.domElement);
+  } catch (error) {
+    renderer = null;
+    document.getElementById('startBtn').disabled = true;
+    document.getElementById('multiplayerStart').disabled = true;
+    document.getElementById('harborEngineStatus').hidden = false;
+  }
 
   // 灯光
   const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
@@ -858,8 +867,8 @@ function init(){
 
   // 自由视角：鼠标拖动环绕，滚轮缩放；右键望远瞄准
   let drag = null;
-  renderer.domElement.addEventListener('contextmenu', e=>e.preventDefault());
-  renderer.domElement.addEventListener('mousedown', e=>{
+  renderer?.domElement.addEventListener('contextmenu', e=>e.preventDefault());
+  renderer?.domElement.addEventListener('mousedown', e=>{
     if(e.button===2){ aimZoom=true; return; }
     drag={x:e.clientX, y:e.clientY};
   });
@@ -870,7 +879,7 @@ function init(){
     camPitch = Math.max(0.15, Math.min(1.2, camPitch + (e.clientY-drag.y)*0.004));
     drag={x:e.clientX, y:e.clientY};
   });
-  renderer.domElement.addEventListener('wheel', e=>{
+  renderer?.domElement.addEventListener('wheel', e=>{
     if(camMode!=='follow') return;
     e.preventDefault();
     camDist = Math.max(6, Math.min(28, camDist + e.deltaY*0.02));
@@ -3531,7 +3540,7 @@ function toast(msg){
 function onResize(){
   camera.aspect = innerWidth/innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer?.setSize(innerWidth, innerHeight);
 }
 
 document.getElementById('closePort').addEventListener('click', ()=>{
@@ -3900,7 +3909,7 @@ Object.assign(interfaceText,{
 
 init();
 initHarbor();
-animate();
+if(renderer) animate();
 </script>
 </body>
 </html>
