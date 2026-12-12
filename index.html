@@ -1021,7 +1021,7 @@ function makeFlagTexture(code){
   projectFlag(art,surfaceContext);
   const texture = new THREE.CanvasTexture(surface);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  texture.anisotropy = Math.min(8,renderer?.capabilities.getMaxAnisotropy() ?? 1);
   flagTextures.set(code,texture);
 
   if(flagPatterns[code]){
