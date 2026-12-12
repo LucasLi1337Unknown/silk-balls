@@ -353,8 +353,8 @@
       <ol class="release-history">
         <li>
           <h2><span class="release-version">v0.5.3</span> <span data-en="Island chest tiers">岛屿宝箱等级</span></h2>
-          <p data-en="Eight chest tiers can spawn on unclaimed and claimed islands, from Wood to Kyawthuite. Each spawn rolls rarest first and stops at the first successful tier.">无人岛与已占领的岛屿均可刷新八种宝箱，从木宝箱到焦氏石宝箱。每次刷新从最稀有等级开始判定，首次成功即生成宝箱。</p>
-          <p data-en="Roll chances: Wood 90%, Copper 80%, Iron 60%, Emerald 20%, Gold 1%, Obsidian 0.1%, Diamond 0.001%, Kyawthuite 0.00001%.">各等级判定概率：木 90%、铜 80%、铁 60%、绿宝石 20%、黄金 1%、黑曜石 0.1%、钻石 0.001%、焦氏石 0.00001%。</p>
+          <p data-en="Nine chest tiers can spawn on unclaimed and claimed islands, from Wood to Kyawthuite. Each spawn rolls rarest first and stops at the first successful tier.">无人岛与已占领的岛屿均可刷新九种宝箱，从木宝箱到焦氏石宝箱。每次刷新从最稀有等级开始判定，首次成功即生成宝箱。</p>
+          <p data-en="Roll chances: Wood 60%, Stone 50%, Copper 40%, Iron 30%, Emerald 10%, Gold 1%, Obsidian 0.1%, Diamond 0.001%, Kyawthuite 0.00001%.">各等级判定概率：木 60%、石 50%、铜 40%、铁 30%、绿宝石 10%、黄金 1%、黑曜石 0.1%、钻石 0.001%、焦氏石 0.00001%。</p>
         </li>
         <li>
           <h2><span class="release-version">v0.5.2</span> <span data-en="Taiwan Ball encounter music">台湾球彩蛋配乐</span></h2>
@@ -784,10 +784,11 @@ const CHESTS = [
   {id:'diamond', zh:'钻石', en:'Diamond', chance:.00001, color:0x6cf2ff, coins:3000, money:650},
   {id:'obsidian', zh:'黑曜石', en:'Obsidian', chance:.001, color:0x49315d, coins:1200, money:220},
   {id:'gold', zh:'黄金', en:'Gold', chance:.01, color:0xffbf36, coins:550, money:75},
-  {id:'emerald', zh:'绿宝石', en:'Emerald', chance:.2, color:0x18ad65, coins:240, money:25},
-  {id:'iron', zh:'铁', en:'Iron', chance:.6, color:0xb3bccc, coins:100, money:0},
-  {id:'copper', zh:'铜', en:'Copper', chance:.8, color:0xbf6a38, coins:30, money:0},
-  {id:'wood', zh:'木', en:'Wood', chance:.9, color:0x80522e, coins:3, money:0}
+  {id:'emerald', zh:'绿宝石', en:'Emerald', chance:.1, color:0x18ad65, coins:240, money:25},
+  {id:'iron', zh:'铁', en:'Iron', chance:.3, color:0xb3bccc, coins:100, money:0},
+  {id:'copper', zh:'铜', en:'Copper', chance:.4, color:0xbf6a38, coins:30, money:0},
+  {id:'stone', zh:'石', en:'Stone', chance:.5, color:0x747a83, coins:12, money:0},
+  {id:'wood', zh:'木', en:'Wood', chance:.6, color:0x80522e, coins:3, money:0}
 ];
 const CHEST_RESPAWN_MS = 180000;
 function rollChest(random=Math.random){
