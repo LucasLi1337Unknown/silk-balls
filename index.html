@@ -194,7 +194,8 @@
 
 <!-- 顶部HUD -->
 <div id="hud">
-  <div class="chip">💰 金币 <b id="hudGold">500</b></div>
+  <div class="chip">🪙 <span data-en="Coins">金币</span> <b id="hudGold">500</b></div>
+  <div class="chip">💵 <span data-en="Money">银钱</span> <b id="hudMoney">0</b></div>
   <div class="chip">📦 货舱 <b id="hudCargo">0/10</b></div>
   <div class="chip">⛵ 航速 <span class="em" id="hudSpeed">1.0</span> 节</div>
   <div class="chip">❤️ 血量 <b id="hudHp">100</b>/100</div>
@@ -336,6 +337,8 @@
     <button id="profileLanguage" aria-label="Language / 语言">中文 / EN</button>
   </div>
   <p id="captainStats" class="captain-stats"></p>
+  <button id="openNation" type="button" data-en="My country">我的国家</button>
+  <p id="fleetRecruit"></p>
   <section id="captainSocial">
     <div id="captainShowcase"></div>
     <h3 data-en="Friends">好友</h3>
@@ -347,6 +350,18 @@
     <div id="friendList"></div>
   </section>
   <button id="profileSignIn" data-en="Sign in">登录</button>
+</dialog>
+<dialog id="nationDialog" class="harbor-dialog" aria-labelledby="nationTitle">
+  <header><h2 id="nationTitle" data-en="Create your country">创建国家</h2><form method="dialog"><button data-en="Close">关闭</button></form></header>
+  <form id="nationForm">
+    <label for="nationName" data-en="Country name">国家名称</label>
+    <input id="nationName" minlength="2" maxlength="28" required>
+    <label for="nationFlag" data-en="Flag image (optional)">旗帜图片（选填）</label>
+    <input type="file" id="nationFlag" accept="image/png,image/jpeg,image/webp" aria-describedby="flagAudience">
+    <p id="flagAudience" data-en="Your country name and flag are visible to other sailors on claimed islands.">其他玩家可以在已占领的岛屿上看到国名和旗帜。</p>
+    <button data-en="Save country">保存国家</button>
+  </form>
+  <p id="nationStatus" role="status"></p>
 </dialog>
 <dialog class="sailing-dialog" id="sailingChatDialog">
   <header><h2>多人航行聊天室</h2><form method="dialog"><button>关闭</button></form></header>
@@ -360,7 +375,7 @@
 
 <dialog class="sailing-dialog" id="cargoTradeDialog" aria-labelledby="cargoTradeTitle">
   <header><h2 id="cargoTradeTitle">船间交易</h2><form method="dialog"><button>关闭</button></form></header>
-  <p class="empty">靠近另一位玩家的船，用 1 件货物换 1 件货物。对方同意后才交割。</p>
+  <p class="empty">可与在线好友交换货物或 25 金币。对方接受后才会交割。</p>
   <div id="cargoTradeOffers"></div>
   <form id="cargoTradeForm">
     <label>交易对象 <select id="cargoTradePeer" required></select></label>
@@ -377,7 +392,8 @@
     <h2 id="shopTitle">🛍️ 服饰船装店</h2>
     <form method="dialog"><button>关闭商店</button></form>
   </header>
-  <div class="shop-balance">💰 当前金币：<b id="shopGold">0</b>　·　所购装扮即时穿戴，可随时卸下</div>
+  <div class="shop-balance">💵 <span data-en="Money">银钱</span> <b id="shopGold">0</b> · 🪙 <span data-en="Coins">金币</span> <b id="shopCoinBalance">0</b></div>
+  <button id="exchangeMoney" type="button" data-en="Exchange 25 money for 25 coins">25 银钱兑换 25 金币</button>
   <div class="shop-sec">
     <h3>🎩 帽子头饰</h3>
     <div class="shop-grid" id="shopHats"></div>
@@ -710,6 +726,11 @@ let aimZoom = false;     // 右键望远瞄准
 /* ======================= 玩家状态 ======================= */
 const player = {
   gold: 500,
+  money: 0,
+  recruitedTaiwan: false,
+  nation: null,
+  islandPending: null,
+  bountyIds: [],
   cargo: { silk:2, porcelain:2, tea:2 },
   cargoMax: 10,
   speedLevel: 1,
@@ -887,6 +908,7 @@ function init(){
   }, { passive:false });
 
   function startVoyage(){
+    prepareEdgeAudio();
     document.getElementById('overlay').classList.add('hidden');
     started = true;
     beginCaptainVoyage();
@@ -969,6 +991,19 @@ function drawFlag(ctx, code, w, h){
     case 'ke': ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#bb0000'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#006600'; ctx.fillRect(0,h*2/3,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h*0.31,w,h*0.06); ctx.fillRect(0,h*0.63,w,h*0.06); break;
     case 'tz': ctx.fillStyle='#1eb53a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#00a3dd'; ctx.beginPath(); ctx.moveTo(w,0); ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); ctx.strokeStyle='#000'; ctx.lineWidth=18; ctx.beginPath(); ctx.moveTo(0,h); ctx.lineTo(w,0); ctx.stroke(); ctx.strokeStyle='#fcd116'; ctx.lineWidth=10; ctx.beginPath(); ctx.moveTo(0,h); ctx.lineTo(w,0); ctx.stroke(); break;
     case 'mz': ctx.fillStyle='#007168'; ctx.fillRect(0,0,w,h*0.35); ctx.fillStyle='#000'; ctx.fillRect(0,h*0.35,w,h*0.3); ctx.fillStyle='#fce100'; ctx.fillRect(0,h*0.65,w,h*0.35); ctx.fillStyle='#d21034'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.3,0); ctx.lineTo(w*0.3,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); star(w*0.15,h*0.3,w*0.08,'#fce100'); break;
+    case 'tw': {
+      ctx.fillStyle='#fe0000'; ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#000095'; ctx.fillRect(0,0,w/2,h/2);
+      ctx.fillStyle='#fff'; ctx.beginPath();
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12-Math.PI/2, r=h*(i%2 ? .081 : .124);
+        ctx.lineTo(w/4+Math.cos(a)*r,h/4+Math.sin(a)*r);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle='#000095'; ctx.lineWidth=h*.012;
+      ctx.beginPath(); ctx.arc(w/4,h/4,h*.068,0,2*Math.PI); ctx.stroke();
+      break;
+    }
     case 'us':
       for(let i=0;i<13;i++){ ctx.fillStyle=i%2?'#ffffff':'#b22234'; ctx.fillRect(0,h*i/13,w,h/13); }
       ctx.fillStyle='#3c3b6e'; ctx.fillRect(0,0,w*0.45,h*0.54);
@@ -1287,7 +1322,9 @@ function openShop(){
 }
 
 function renderShop(){
-  document.getElementById('shopGold').textContent = player.gold;
+  document.getElementById('shopGold').textContent = player.money;
+  document.getElementById('shopCoinBalance').textContent = player.gold;
+  document.getElementById('exchangeMoney').disabled = player.money < 25;
   renderShopGrid('shopHats','hats');
   renderShopGrid('shopAccs','accs');
   renderShopGrid('shopSkins','skins');
@@ -1306,10 +1343,10 @@ function renderShopGrid(elId, cat){
     const desc = document.createElement('div'); desc.className='sc-desc'; desc.textContent = label(item.desc,shopEnglish[id]);
     const foot = document.createElement('div'); foot.className='sc-foot';
     const price = document.createElement('span'); price.className='sc-price';
-    price.textContent = item.cost===0 ? label('初始款式','Default') : `💰 ${item.cost}`;
+    price.textContent = item.cost===0 ? label('初始款式','Default') : `💵 ${item.cost}`;
     const btn = document.createElement('button');
     if(!owned){
-      btn.textContent='购买'; btn.disabled = player.gold<item.cost;
+      btn.textContent='购买'; btn.disabled = player.money<item.cost;
       btn.onclick = ()=>buyShopItem(cat,id);
     } else if(worn){
       btn.textContent = cat==='skins' ? '当前涂装' : '卸下';
@@ -1327,8 +1364,8 @@ function renderShopGrid(elId, cat){
 function buyShopItem(category, id){
   const item = SHOP[category][id];
   if(player.wardrobe.owned.includes(id)) return;
-  if(player.gold < item.cost){
-    toast('💰 金币不足，无法购买。');
+  if(player.money < item.cost){
+    toast(label('💵 银钱不足，无法购买装扮。','💵 You need more money to buy decorations.'));
     return;
   }
   const owned = [...player.wardrobe.owned, id];
@@ -1348,10 +1385,10 @@ function changeWardrobe(category, id, owned, cost, message){
   const slot = { hats:'hat', accs:'acc', skins:'skin' }[category];
   const previousWardrobe = player.wardrobe;
   player.wardrobe = { ...previousWardrobe, owned, [slot]:id };
-  player.gold -= cost;
+  player.money -= cost;
   if(!saveProgress()){
     player.wardrobe = previousWardrobe;
-    player.gold += cost;
+    player.money += cost;
     toast('存档失败，请检查浏览器储存后重试。');
     return;
   }
@@ -1518,7 +1555,7 @@ function createIslands(saved){
       group.add(chestMesh);
     }
     const island = { id:'isl'+i, group, pos, colonized:!!state?.colonized, flagMesh:null,
-      chest:{ mesh:chestMesh, opened:!!state?.opened, hasChest } };
+      chest:{ mesh:chestMesh, opened:!!state?.opened, hasChest, next:state?.next || 0 } };
     if(island.colonized) addIslandFlag(island);
     islands.push(island);
   }
@@ -1646,8 +1683,10 @@ function damagePirate(p, dmg){
 function defeatPirate(p){
   player.achievementEvents.pirate_win = true;
   const reward = p.cfg.reward[0] + Math.floor(Math.random()*(p.cfg.reward[1]-p.cfg.reward[0]));
-  player.gold += reward;
-  toast(`🏴‍☠️ 击沉${p.cfg.name}！缴获 ${reward} 金币`);
+  player.money += reward;
+  if(p.edgeRival){ player.recruitedTaiwan = true; updateRecruit(); }
+  toast(label(`🏴‍☠️ 缴获 ${reward} 银钱`, `🏴‍☠️ Bounty: ${reward} money`));
+  saveProgress();
   scene.remove(p.group);
   pirates = pirates.filter(x=>x!==p);
   updateHUD();
@@ -1755,6 +1794,7 @@ function updateCombat(dt,safeWaters){
     encounterTimer = Math.max(encounterTimer, 30);
     return;
   }
+  updateIslandWorld();
   if(!sunk && !sailingSession){
     encounterTimer -= dt;
     if(encounterTimer<=0 && pirates.length===0){
@@ -1795,7 +1835,7 @@ function updateCombat(dt,safeWaters){
     const dir = toShip.clone().normalize();
     if(d>22) p.group.position.add(dir.multiplyScalar(p.speed*dt));
     else if(d<14) p.group.position.add(dir.multiplyScalar(-p.speed*0.6*dt));
-    clampToWorld(p.group.position);
+    if(!p.edgeRival) clampToWorld(p.group.position);
     p.group.lookAt(ship.position.x, p.group.position.y, ship.position.z);
     p.fireCd -= dt;
     if(p.fireCd<=0 && !sunk){
@@ -1922,6 +1962,7 @@ function animate(){
     window.__errs.push((e && e.message) || String(e));
   }
 
+  updateEdgeEncounter();
   animateOnlineBoats(dt, t);
   renderer.render(scene, camera);
   if(t >= nextFleetMapFrame){
@@ -2007,7 +2048,7 @@ function updateShip(dt){
   ship.rotation.z = (keys['KeyA']?0.15:0) - (keys['KeyD']?0.15:0);
 
   // 边界（按世界经纬度范围映射，避免挡住西侧港口）
-  clampToWorld(ship.position);
+  sailWorldEdge();
 }
 
 /* ======================= 交互 ======================= */
@@ -2028,7 +2069,7 @@ function nearestPort(){
 
 function nearestIsland(){
   let best=null, bd=1e9;
-  islands.forEach(s=>{
+  [...islands,...mapIslands.values()].forEach(s=>{
     const d = ship.position.distanceTo(s.pos);
     if(d<bd){ bd=d; best=s; }
   });
@@ -2040,7 +2081,10 @@ function nearestEgg(){
   return ship.position.distanceTo(egg.pos) < 9 ? egg : null;
 }
 
-function islandName(s){ return s.colonized ? `我的殖民地 · 小岛${parseInt(s.id.slice(3))+1}` : '无名小岛'; }
+function islandName(s){
+  if(s.shared) return s.nation || label('争夺岛屿','Claimable island');
+  return s.colonized ? (player.nation?.name || label('我的岛屿','My island')) : label('无名小岛','Uncharted island');
+}
 
 function updateNearPrompt(){
   const p = nearestPort();
@@ -2349,6 +2393,7 @@ function openIsland(s){
 
 function renderIsland(){
   const s = currentIsland;
+  if(s.shared){ renderSharedIsland(s); return; }
   const buyList = document.getElementById('buyList');
   const sellList = document.getElementById('sellList');
   buyList.innerHTML=''; sellList.innerHTML='';
@@ -2395,7 +2440,8 @@ function renderIsland(){
 function openChest(s){
   if(!s.chest.hasChest || s.chest.opened) return;
   s.chest.opened = true;
-  if(s.chest.mesh) s.group.remove(s.chest.mesh);
+  s.chest.next = Date.now()+180000;
+  setChestModel(s,false);
   const rewards = [];
   const gold = 60 + Math.floor(Math.random()*101);
   player.gold += gold;
@@ -2417,6 +2463,8 @@ function colonize(s){
   if(player.flags<1){ toast('🚩 需要殖民地旗帜，可在母港购置。'); return; }
   player.flags -= 1;
   s.colonized = true;
+  if(!s.chest.hasChest){ s.chest.hasChest = true; s.chest.opened = true; }
+  s.chest.next = Date.now();
   addIslandFlag(s);
   toast(`🚩 已将 ${islandName(s)} 划为你的殖民地！`);
   renderIsland(); updateHUD();
@@ -2426,6 +2474,7 @@ function addIslandFlag(s){
   s.flagMesh = createFlagMesh();
   s.flagMesh.position.set(1.4,0.6,-0.6);
   s.group.add(s.flagMesh);
+  paintIslandFlag(s,s.shared ? s.flag : player.nation?.flag);
 }
 
 function islandHeal(){
@@ -2471,6 +2520,7 @@ function upgradeSpeed(){ if(player.speedLevel<SPEED_MAX){ player.speedLevel++; t
 function updateHUD(){
   unlockAchievements();
   document.getElementById('hudGold').textContent = player.gold;
+  document.getElementById('hudMoney').textContent = player.money;
   document.getElementById('hudCargo').textContent = `${cargoCount()}/${player.cargoMax}`;
   document.getElementById('hudSpeed').textContent = (1 + player.speedLevel*0.3).toFixed(1);
   const hpEl = document.getElementById('hudHp');
@@ -2505,7 +2555,7 @@ function captureProgress(){
     player: JSON.parse(JSON.stringify(player)),
     ship: sunk ? null : { x:ship.position.x, z:ship.position.z, heading },
     islands: islands.map(s=>({ x:s.pos.x, z:s.pos.z, colonized:s.colonized,
-      hasChest:s.chest.hasChest, opened:s.chest.opened })),
+      hasChest:s.chest.hasChest, opened:s.chest.opened, next:s.chest.next })),
     eggFound: !!egg?.found
   };
 }
@@ -2519,6 +2569,10 @@ function loadProgress(save){
   pirates.forEach(p=>scene.remove(p.group)); pirates = [];
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles = [];
   Object.assign(player, JSON.parse(initialPlayer), save?.player);
+  if(save?.player?.coins != null) player.gold = Math.max(0, Number(save.player.coins) || 0);
+  delete player.coins;
+  player.money = Math.max(0, Number(player.money) || 0);
+  updateRecruit();
   applyWardrobe();
   if(!save?.ship) player.hp = player.maxHp;
   heading = save?.ship?.heading ?? 0;
@@ -2622,6 +2676,8 @@ function loginUser(){
 function showMainPage(){
   flushCaptainVoyage();
   started = false;
+  edgeEncounter = false;
+  if(edgeLand){ scene.remove(edgeLand); edgeLand=null; }
   waitingForSailingLogin = false;
   stopMultiplayer();
   keys = {};
@@ -2638,7 +2694,7 @@ function showMainPage(){
   for(const id of ['portPanel','loreModal']){
     document.getElementById(id).classList.add('hidden');
   }
-  for(const id of ['authModal','captainProfile','shopModal','achievementsDialog','playerRosterDialog']){
+  for(const id of ['authModal','captainProfile','nationDialog','shopModal','achievementsDialog','playerRosterDialog']){
     document.getElementById(id).close();
   }
   document.getElementById('overlay').classList.remove('hidden');
@@ -2714,6 +2770,7 @@ function toggleMultiplayer(){
   try {
     const user = currentUser;
     const session = {user, credential:commentCredential(user), timer:null};
+    clampToWorld(ship.position);
     sailingSession = session;
     pirates.forEach(p=>scene.remove(p.group)); pirates = [];
     projectiles.forEach(p=>scene.remove(p.mesh)); projectiles = [];
@@ -2728,8 +2785,9 @@ function stopMultiplayer(){
   if(!sailingSession) return;
   clearTimeout(sailingSession.timer);
   sailingSession = null;
+  clearMapIslands();
   clearSharedPirate();
-  encounterTimer = 20;
+  encounterTimer = 55;
   document.getElementById('cargoTradeDialog').close();
   document.getElementById('cargoTradeButton').textContent = '🤝 船间交易';
   document.getElementById('sailingChatDialog').close();
@@ -2750,6 +2808,7 @@ async function pollOnlineBoats(session){
     }, true);
     if(sailingSession !== session) return;
     syncOnlineBoats(rows);
+    updateSharedIslands(session);
     updateCoopState(session);
     if(document.getElementById('sailingChatDialog').open) updateSailingChat(session);
     sailingStatus('👥 在线 ' + (onlineBoats.size + 1) + ' 人 · 退出', true);
@@ -2787,8 +2846,7 @@ function syncSharedPirate(row){
     if(sharedPirate && row?.id===sharedPirate.id && row.hp<=0){
       toast('🏴‍☠️ 多人海盗船已被击沉！');
       if(sailingSession?.foughtPirate===row.id){
-        player.achievementEvents.coop_win = true;
-        updateHUD();
+        awardSharedBounty(row.id);
       }
     }
     clearSharedPirate();
@@ -2820,17 +2878,17 @@ function sendSharedPirateHit(id){
     if(pirate.hp<before) session.foughtPirate = id;
     if(sharedPirate?.id===id && pirate.hp<=sharedPirate.hp) syncSharedPirate(pirate);
     else if(pirate.hp===0 && session.foughtPirate===id){
-      player.achievementEvents.coop_win = true;
-      updateHUD();
+      awardSharedBounty(id);
     }
   }).catch(()=>{}).finally(()=>{session.hitBusy = false;});
 }
 
 function cargoTradeGoods(){
-  return [...CN_GOODS,...COUNTRIES.map(port=>port.goods).filter(Boolean)];
+  return [...CN_GOODS,...COUNTRIES.map(port=>port.goods).filter(Boolean),{g:"coins25",name:"25 金币"}];
 }
 
 function cargoTradeName(id){
+  if(id==='coins25') return label('25 金币','25 coins');
   const good = cargoTradeGoods().find(good=>good.g===id);
   return good ? goodsName(good) : id;
 }
@@ -2870,20 +2928,20 @@ function renderCargoTrade(session){
   const nearby = [];
   for(const [id,boat] of onlineBoats){
     const name = boat.model.userData.nameplate?.userData.name;
-    if(captainSocialUser===session.user && captainFriends.has(name) && Math.hypot(boat.x-ship.position.x,boat.z-ship.position.z)<=28){
+    if(captainSocialUser===session.user && captainFriends.has(name)){
       nearby.push([id,name]);
     }
   }
   const goods = cargoTradeGoods();
-  const available = goods.filter(good=>player.cargo[good.g]>0)
-    .map(good=>[good.g,goodsName(good)+' ×'+player.cargo[good.g]]);
-  replaceTradeOptions(document.getElementById('cargoTradePeer'),nearby,label('选择附近好友','Choose a nearby friend'));
+  const available = goods.filter(good=>tradeStock(good.g)>0)
+    .map(good=>[good.g,cargoTradeName(good.g)+' ×'+tradeStock(good.g)]);
+  replaceTradeOptions(document.getElementById('cargoTradePeer'),nearby,label('选择在线好友','Choose an online friend'));
   replaceTradeOptions(document.getElementById('cargoTradeGive'),available,'选择船上货物');
-  replaceTradeOptions(document.getElementById('cargoTradeWant'),goods.map(good=>[good.g,goodsName(good)]),'选择想换的货物');
+  replaceTradeOptions(document.getElementById('cargoTradeWant'),goods.map(good=>[good.g,cargoTradeName(good.g)]),'选择想换的货物');
   document.getElementById('cargoTradeSend').disabled = !!player.tradePending || !nearby.length;
   const offers = document.getElementById('cargoTradeOffers');
   const pending = player.tradePending;
-  const signature = JSON.stringify([pending,incoming,player.cargo,session.pendingConfirmed]);
+  const signature = JSON.stringify([pending,incoming,player.gold,player.cargo,session.pendingConfirmed]);
   if(offers.dataset.offers === signature) return;
   offers.dataset.offers = signature;
   offers.replaceChildren();
@@ -2897,14 +2955,14 @@ function renderCargoTrade(session){
   for(const offer of incoming){
     const line = commentElement(offers,'div',offer.sender+' 想用 '+cargoTradeName(offer.offered)+' 换 '+cargoTradeName(offer.wanted)+'。');
     const accept = commentElement(line,'button','接受');
-    accept.disabled = !!pending || !(player.cargo[offer.wanted]>0);
+    accept.disabled = !!pending || !(tradeStock(offer.wanted)>0);
     accept.onclick = ()=>reserveCargoTrade(session,{
       id:offer.id, role:'accept', give:offer.wanted, receive:offer.offered
     });
     const decline = commentElement(line,'button','拒绝');
     decline.disabled = pending?.id===offer.id;
     decline.onclick = ()=>cancelCargoOffer(session,offer.id);
-    if(!(player.cargo[offer.wanted]>0)) commentElement(line,'span',' 船上没有所需货物。','empty');
+    if(!(tradeStock(offer.wanted)>0)) commentElement(line,'span',' 船上没有所需货物。','empty');
   }
 }
 
@@ -2915,6 +2973,8 @@ function submitCargoOffer(event){
   const give = document.getElementById('cargoTradeGive').value;
   const receive = document.getElementById('cargoTradeWant').value;
   const boatId = document.getElementById('cargoTradePeer').value;
+  const peer = onlineBoats.get(boatId)?.model.userData.nameplate?.userData.name;
+  if(!captainFriends.has(peer)) return;
   if(!boatId || !give || !receive || give===receive){
     tradeMessage('请选择玩家和两种不同的货物。');
     return;
@@ -2923,13 +2983,15 @@ function submitCargoOffer(event){
 }
 
 function reserveCargoTrade(session,pending){
-  if(sailingSession!==session || player.tradePending || !(player.cargo[pending.give]>0)) return;
-  const previous = player.cargo[pending.give];
-  if(previous===1) delete player.cargo[pending.give];
-  else player.cargo[pending.give] = previous-1;
+  if(sailingSession!==session || player.tradePending || tradeStock(pending.give)<1) return;
+  if(pending.give==='coins25' && cargoFull()){
+    tradeMessage(label('货舱已满，无法接收货物。','Your cargo hold is full.'));
+    return;
+  }
+  changeTradeStock(pending.give,-1);
   player.tradePending = pending;
   if(!saveProgress()){
-    player.cargo[pending.give] = previous;
+    changeTradeStock(pending.give,1);
     player.tradePending = null;
     tradeMessage('无法保存货物，请检查浏览器存储。');
     return;
@@ -2942,16 +3004,14 @@ function reserveCargoTrade(session,pending){
 function settleCargoTrade(pending,accepted){
   if(player.tradePending?.id!==pending.id) return;
   const good = accepted ? pending.receive : pending.give;
-  const previous = player.cargo[good];
-  player.cargo[good] = (previous || 0)+1;
+  changeTradeStock(good,1);
   player.tradePending = null;
   const previousTradeEvent = player.achievementEvents.cargo_swap;
   if(accepted) player.achievementEvents.cargo_swap = true;
   if(!saveProgress()){
     if(previousTradeEvent === undefined) delete player.achievementEvents.cargo_swap;
     else player.achievementEvents.cargo_swap = previousTradeEvent;
-    if(previous===undefined) delete player.cargo[good];
-    else player.cargo[good] = previous;
+    changeTradeStock(good,-1);
     player.tradePending = pending;
     tradeMessage('无法保存交易结果。恢复浏览器存储后会重试。');
     return;
@@ -3183,7 +3243,7 @@ let nextFleetMapFrame = 0;
 function sailingDialogOpen(){
   return document.getElementById('sailingChatDialog').open || document.getElementById('playerRosterDialog').open
     || document.getElementById('cargoTradeDialog').open || document.getElementById('achievementsDialog').open
-    || document.getElementById('shopModal').open || document.getElementById('captainProfile').open || document.getElementById('authModal').open;
+    || document.getElementById('shopModal').open || document.getElementById('captainProfile').open || document.getElementById('authModal').open || document.getElementById('nationDialog').open;
 }
 
 const achievementCatalog = [
@@ -3195,7 +3255,7 @@ const achievementCatalog = [
   {id:'pirate_win', title:'单船破敌', description:'在单人航行中击沉一艘海盗船。', gold:100},
   {id:'coop_win', title:'并肩迎敌', description:'命中一艘多人海盗船，并参与将它击沉。', gold:140},
   {id:'cargo_swap', title:'以物易物', description:'与另一位玩家完成一次船间交易。', gold:70},
-  {id:'island_flag', title:'荒岛据点', description:'在一座无人岛插旗并建立据点。', gold:110, ready:()=>islands.some(island=>island.colonized)}
+  {id:'island_flag', title:'荒岛据点', description:'在一座无人岛插旗并建立据点。', gold:110, ready:()=>islands.some(island=>island.colonized) || player.sharedClaimed}
 ];
 let achievementStats = null;
 const achievementUploads = new Map();
@@ -3271,7 +3331,7 @@ function renderAchievements(){
     const [englishTitle,englishDescription] = achievementEnglish[item.id];
     commentElement(row,'h3',(unlocked ? '✓ ' : '')+label(item.title,englishTitle),unlocked ? 'achievement-earned' : '');
     commentElement(row,'p',label(item.description,englishDescription));
-    const reward = (unlocked ? label('已获得 ','Earned ') : label('奖励 ','Reward ')) + item.gold+label(' 金币',' gold');
+    const reward = (unlocked ? label('已获得 ','Earned ') : label('奖励 ','Reward ')) + item.gold+label(' 金币',' coins');
     if(!total){
       commentElement(row,'p',reward+label(' · 获得人数与解锁率暂无',' · Unlock rate unavailable'));
       continue;
@@ -3424,7 +3484,7 @@ function drawFleetMap(){
   }
   for(const pirate of pirates) if(pirate.group.visible) dot(pirate.group.position,'#ff6262');
   if(sharedPirate?.group.visible) dot(sharedPirate.group.position,'#ff6262');
-  for(const island of islands) dot(island.pos,island.colonized ? '#ffd76a' : '#6f8894');
+  for(const island of [...islands,...mapIslands.values()]) dot(island.pos,(island.owner || island.colonized) ? '#ffd76a' : '#6f8894');
 
   function markBoat(model, name, color){
     const x = mx(model.position.x), y = my(model.position.z);
@@ -3574,7 +3634,7 @@ const interfaceText = {
   '🚢 船身涂装':'🚢 Ship paint', '🎩 帽子头饰':'🎩 Hats', '🧣 随身配件':'🧣 Accessories',
   '购买':'Buy', '穿戴':'Equip', '卸下':'Remove', '当前涂装':'Equipped', '初始款式':'Default',
   '🧭 航行海图':'🧭 Navigation chart', '白色：你的船 · 青色：其他玩家':'White: your ship · Teal: other players',
-  '船间交易':'Ship trades', '靠近另一位玩家的船，用 1 件货物换 1 件货物。对方同意后才交割。':'Sail near an accepted friend to trade one item for another.',
+  '船间交易':'Ship trades', '可与在线好友交换货物或 25 金币。对方接受后才会交割。':'Trade goods or 25 coins with a friend who is online in multiplayer.',
   '交易对象':'Trade partner', '给出':'Offer', '换取':'Request', '发出交易邀请':'Send trade offer',
   '接受':'Accept', '拒绝':'Decline', '撤回邀请':'Cancel offer', '多人航行聊天室':'Multiplayer chat',
   '发送':'Send', '玩过的玩家':'Players', '载入更多':'Load more', '继续航行':'Continue sailing',
@@ -3908,8 +3968,308 @@ Object.assign(interfaceText,{
  '此用户名已绑定其他浏览器。':'This username is linked to another browser.'
 });
 
+const mapIslands = new Map();
+let islandBusy = false;
+let edgeAudio;
+let edgeLand;
+let edgeEncounter = false;
+let recruitedModel;
+
+function tradeStock(id){
+  return id==='coins25' ? Math.floor(player.gold/25) : (player.cargo[id] || 0);
+}
+function changeTradeStock(id,delta){
+  if(id==='coins25'){ player.gold += 25*delta; return; }
+  const total = (player.cargo[id] || 0)+delta;
+  if(total) player.cargo[id] = total;
+  else delete player.cargo[id];
+}
+function awardSharedBounty(id){
+  if(player.bountyIds.includes(id)) return;
+  player.bountyIds.push(id);
+  player.money += 120;
+  player.achievementEvents.coop_win = true;
+  toast(label('🏴‍☠️ 多人海盗赏金：120 银钱','🏴‍☠️ Multiplayer bounty: 120 money'));
+  saveProgress();
+  updateHUD();
+}
+function exchangeMoney(){
+  if(player.money<25) return;
+  player.money -= 25;
+  player.gold += 25;
+  if(!saveProgress()){ player.money += 25; player.gold -= 25; return; }
+  renderShop();
+  updateHUD();
+}
+
+function empireRequest(action,args={},user=currentUser){
+  return commentsRequest('rpc/silk_balls_empire',{
+    game_username:user,browser_credential:commentCredential(user),action,args
+  },true);
+}
+function paintIslandFlag(island,src){
+  const material = island.flagMesh?.children[1]?.material;
+  if(!material || island.flagSource===src) return;
+  island.flagSource = src;
+  material.map?.dispose();
+  material.map = null;
+  material.color.set(0xc8161e);
+  material.needsUpdate = true;
+  if(!src) return;
+  const image = new Image();
+  image.onload = ()=>{
+    if(island.flagSource!==src || island.flagMesh?.children[1]?.material!==material) return;
+    material.map = new THREE.Texture(image);
+    material.map.colorSpace = THREE.SRGBColorSpace;
+    material.map.needsUpdate = true;
+    material.color.set(0xffffff);
+    material.needsUpdate = true;
+  };
+  image.src=src;
+}
+function setChestModel(island,visible){
+  if(visible && !island.chest.mesh){
+    island.chest.mesh=createChestMesh();
+    island.chest.mesh.position.set(-1.2,.4,.8);
+    island.group.add(island.chest.mesh);
+  }
+  if(island.chest.mesh) island.chest.mesh.visible = visible;
+}
+function updateIslandWorld(){
+  for(const island of islands){
+    if(!island.colonized || !island.chest.opened || Date.now()<island.chest.next) continue;
+    island.chest.opened = false;
+    island.chest.hasChest = true;
+    setChestModel(island,true);
+    if(currentIsland===island && !byId('portPanel').classList.contains('hidden')) renderIsland();
+  }
+}
+function clearMapIslands(){
+  for(const island of mapIslands.values()) scene.remove(island.group);
+  mapIslands.clear();
+}
+async function updateSharedIslands(session){
+  if(session.islandsBusy || Date.now()<(session.islandsAt||0)) return;
+  session.islandsBusy = true;
+  session.islandsAt = Date.now()+5000;
+  try {
+    const rows = await empireRequest('state',{},session.user);
+    if(sailingSession!==session) return;
+    for(const row of rows){
+      let island = mapIslands.get(row.id);
+      if(!island){
+        const group=createIslandMesh();
+        const pos=new THREE.Vector3(row.x,0,row.z);
+        group.position.copy(pos);
+        scene.add(group);
+        island = {id:row.id,group,pos,shared:true,chest:{}};
+        mapIslands.set(row.id,island);
+      }
+      const changed = island.ready!==row.ready || island.owner!==row.owner || island.nation!==row.nation;
+      Object.assign(island,{owner:row.owner,nation:row.nation,flag:row.flag,ready:row.ready});
+      if(row.owner){
+        if(!island.flagMesh) addIslandFlag(island);
+        else paintIslandFlag(island,row.flag);
+      }
+      setChestModel(island,row.ready);
+      if(changed && currentIsland===island && !byId('portPanel').classList.contains('hidden')) renderIsland();
+    }
+    if(player.islandPending) await runIslandOperation(session);
+  } catch {} finally { session.islandsBusy=false; }
+}
+function renderSharedIsland(island){
+  byId('pName').textContent = '🏝️ '+islandName(island);
+  byId('pDesc').textContent = label('任何船长都可拾取宝箱或用自己的旗帜夺岛。','Any captain can loot a chest or replace the island’s flag.');
+  byId('pRel').textContent = island.owner || label('尚未占领','Unclaimed');
+  byId('buyList').replaceChildren();
+  byId('sellList').replaceChildren();
+  const extra=byId('extraBtns');
+  extra.replaceChildren();
+  if(island.flag){
+    const flag = document.createElement('img');
+    flag.src=island.flag;
+    flag.alt=label('岛屿旗帜','Island flag');
+    flag.width=64;
+    extra.append(flag);
+  }
+  const loot=commentElement(extra,'button',island.ready?label('开启宝箱','Open chest'):label('等待宝箱刷新','Chest unavailable'));
+  loot.disabled=!island.ready || islandBusy;
+  loot.onclick=()=>startIslandOperation(island,'loot');
+  if(island.owner!==currentUser){
+    const claim=commentElement(extra,'button',island.owner?label('替换旗帜（1 面）','Replace flag (1 flag)'):label('占领岛屿（1 面旗）','Claim island (1 flag)'));
+    claim.disabled=player.flags<1 || islandBusy;
+    claim.onclick=()=>startIslandOperation(island,'claim');
+    if(player.flags<1) commentElement(extra,'p',label('在广州用金币购买旗帜。','Buy flags with coins in Guangzhou.'));
+  }
+}
+function startIslandOperation(island,action){
+  if(!sailingSession || player.islandPending || islandBusy) return;
+  if(action==='claim' && !player.nation){ byId('openNation').click(); return; }
+  if(action==='claim' && player.flags<1) return;
+  player.islandPending={operation:crypto.randomUUID(),island:island.id,action};
+  if(action==='claim') player.flags--;
+  if(!saveProgress()){
+    if(action==='claim') player.flags++;
+    player.islandPending=null;
+    return;
+  }
+  runIslandOperation(sailingSession);
+}
+async function runIslandOperation(session){
+  const pending=player.islandPending;
+  if(!pending || islandBusy) return;
+  islandBusy=true;
+  try {
+    const result=await empireRequest(pending.action,pending,session.user);
+    if(currentUser!==session.user || player.islandPending!==pending) return;
+    const coins=result.coins || 0, refund=Number(!result.ok && pending.action==='claim');
+    const previous=player.sharedClaimed;
+    if(result.ok && pending.action==='claim') player.sharedClaimed=true;
+    player.flags+=refund;
+    player.gold+=coins;
+    player.islandPending=null;
+    if(!saveProgress()){
+      player.islandPending=pending;
+      player.sharedClaimed=previous;
+      player.flags-=refund;
+      player.gold-=coins;
+      return;
+    }
+    session.islandsAt=0;
+    updateHUD();
+    toast(result.ok ? (coins ? label(`宝箱：+${coins} 金币`,`Chest: +${coins} coins`) : label('旗帜已升起','Your flag is flying')) :
+      (result.reason==='empty' ? label('宝箱已被打开','The chest was already opened') : label('请靠近岛屿并确认你已创建国家。','Move closer and make sure you have created a country.')));
+  } catch {
+    if(currentUser===session.user) toast(label('连接中断，将自动重试。','Connection interrupted. Retrying automatically.'));
+  } finally { islandBusy=false; }
+}
+
+async function saveNation(event){
+  event.preventDefault();
+  const status=byId('nationStatus');
+  const user=currentUser;
+  const name=byId('nationName').value.trim();
+  if(name.length<2){ status.textContent=label('请输入至少 2 个字符。','Enter at least two characters.'); return; }
+  const file=byId('nationFlag').files[0];
+  const submit=event.submitter;
+  if(submit) submit.disabled=true;
+  try {
+    let flag=player.nation?.flag || null;
+    if(file){
+      const image=await createImageBitmap(file);
+      const canvas=document.createElement('canvas');
+      canvas.width=96;
+      canvas.height=64;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(image,0,0,96,64);
+      image.close();
+      flag=canvas.toDataURL('image/webp',.8);
+      if(!flag.startsWith('data:image/webp;base64,')) throw new Error('Image encoder unavailable');
+    }
+    if(user!==currentUser) return;
+    if(user){
+      await socialRequest('presence',{},user);
+      await empireRequest('nation',{name,flag},user);
+    }
+    if(user!==currentUser) return;
+    const previous=player.nation;
+    player.nation={name,flag};
+    if(!saveProgress()){ player.nation=previous; throw new Error('Local storage unavailable'); }
+    for(const island of islands) if(island.colonized) paintIslandFlag(island,flag);
+    status.textContent=label('国家已保存。','Country saved.');
+    if(sailingSession) sailingSession.islandsAt=0;
+  } catch { status.textContent=label('保存失败，请检查图片或网络。','Could not save your country. Check the image or connection.'); }
+  finally { if(submit) submit.disabled=false; }
+}
+
+function prepareEdgeAudio(){
+  try {
+    edgeAudio ||= new AudioContext();
+    edgeAudio.resume().catch(()=>{});
+  } catch {}
+}
+function playEdgeCue(){
+  if(!edgeAudio || edgeAudio.state!=='running') return;
+  const start=edgeAudio.currentTime;
+  [196,233,262,294,262,233,196,147].forEach((frequency,i)=>{
+    const voice=edgeAudio.createOscillator(), gain=edgeAudio.createGain(), at=start+i*.32;
+    voice.type='triangle';
+    voice.frequency.value=frequency;
+    gain.gain.setValueAtTime(.0001,at);
+    gain.gain.exponentialRampToValueAtTime(.095,at+.04);
+    gain.gain.exponentialRampToValueAtTime(.0001,at+.37);
+    voice.connect(gain).connect(edgeAudio.destination);
+    voice.start(at);
+    voice.stop(at+.39);
+  });
+}
+function sailWorldEdge(){
+  const bounds=worldBounds();
+  const x=ship.position.x, z=ship.position.z;
+  clampToWorld(ship.position);
+  if(sailingSession) return;
+  ship.position.x=Math.max(bounds.xMin-72,Math.min(bounds.xMax+72,x));
+  ship.position.z=Math.max(bounds.zMin-72,Math.min(bounds.zMax+72,z));
+}
+function updateEdgeEncounter(){
+  if(!started || sunk || sailingSession || panelOpen()) return;
+  const bounds=worldBounds();
+  const edge=ship.position.clone();
+  clampToWorld(edge);
+  const outward=ship.position.clone().sub(edge);
+  outward.y=0;
+  if(outward.length()<8){
+    if(!pirates.some(p=>p.edgeRival)) edgeEncounter=false;
+    return;
+  }
+  if(edgeEncounter || player.recruitedTaiwan) return;
+  edgeEncounter=true;
+  outward.normalize();
+  const x=edge.x+outward.x*42, z=edge.z+outward.z*42;
+  if(edgeLand) scene.remove(edgeLand);
+  edgeLand=createIslandMesh();
+  edgeLand.scale.set(2,1,1.8);
+  edgeLand.position.set(x,0,z+12);
+  scene.add(edgeLand);
+  const rival=spawnPirate({x,z,hp:60});
+  rival.group.position.set(x,0,z);
+  rival.group.remove(rival.ball);
+  rival.ball=createBall('tw',1.4,true,'angry');
+  rival.ball.position.y=1.7;
+  rival.group.add(rival.ball);
+  rival.edgeRival=true;
+  rival.dmg=9;
+  pirates.push(rival);
+  toast(label('🌊 海图之外：台湾球突然出现！','🌊 Beyond the chart: Taiwan Ball challenges you!'));
+  playEdgeCue();
+}
+function updateRecruit(){
+  if(recruitedModel){ ship.remove(recruitedModel); recruitedModel=null; }
+  if(!player.recruitedTaiwan) return;
+  recruitedModel=createBall('tw',.48,true,'happy');
+  recruitedModel.position.set(.67,1.1,-1.06);
+  ship.add(recruitedModel);
+}
+function initEmpire(){
+  byId('exchangeMoney').onclick=exchangeMoney;
+  byId('openNation').onclick=()=>{
+    keys={};
+    byId('nationName').value=player.nation?.name || '';
+    byId('nationFlag').value='';
+    byId('nationStatus').textContent='';
+    const dialog=byId('nationDialog');
+    if(!dialog.open) dialog.showModal();
+  };
+  byId('nationForm').onsubmit=saveNation;
+  byId('captainProfile').addEventListener('focusin',()=>{
+    byId('fleetRecruit').textContent=player.recruitedTaiwan?label('舰队成员：台湾球','Fleet recruit: Taiwan Ball'):'';
+  });
+  byId('startBtn').addEventListener('click',()=>{ edgeEncounter=false; });
+}
+
 init();
 initHarbor();
+initEmpire();
 if(renderer) animate();
 </script>
 </body>
