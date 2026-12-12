@@ -2577,7 +2577,7 @@ function loadProgress(save){
   if(!save?.ship) player.hp = player.maxHp;
   heading = save?.ship?.heading ?? 0;
   ship.position.set(save?.ship?.x ?? CN_HOME.x, 0, save?.ship?.z ?? CN_HOME.z+8.5);
-  clampToWorld(ship.position);
+  sailWorldEdge();
   ship.rotation.set(0, heading, 0);
   vel = 0; keys = {}; sunk = false; invincible = 3; encounterTimer = 55; fireCd = 0;
   for(const node of portNodes){
@@ -2770,7 +2770,7 @@ function toggleMultiplayer(){
   try {
     const user = currentUser;
     const session = {user, credential:commentCredential(user), timer:null};
-    clampToWorld(ship.position);
+    sailWorldEdge();
     sailingSession = session;
     pirates.forEach(p=>scene.remove(p.group)); pirates = [];
     projectiles.forEach(p=>scene.remove(p.mesh)); projectiles = [];
@@ -4205,14 +4205,11 @@ function playEdgeCue(){
 }
 function sailWorldEdge(){
   const bounds=worldBounds();
-  const x=ship.position.x, z=ship.position.z;
-  clampToWorld(ship.position);
-  if(sailingSession) return;
-  ship.position.x=Math.max(bounds.xMin-72,Math.min(bounds.xMax+72,x));
-  ship.position.z=Math.max(bounds.zMin-72,Math.min(bounds.zMax+72,z));
+  ship.position.x=Math.max(bounds.xMin-72,Math.min(bounds.xMax+72,ship.position.x));
+  ship.position.z=Math.max(bounds.zMin-72,Math.min(bounds.zMax+72,ship.position.z));
 }
 function updateEdgeEncounter(){
-  if(!started || sunk || sailingSession || panelOpen()) return;
+  if(!started || sunk || panelOpen()) return;
   const bounds=worldBounds();
   const edge=ship.position.clone();
   clampToWorld(edge);
