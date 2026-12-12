@@ -196,6 +196,11 @@
 @media(max-width:660px) { .harbor-hero { grid-template-columns:1fr; } .harbor-art { max-width:350px; } }
 .showcase-option { display:block; margin:6px 0; } #captainShowcase { margin:16px 0; }
 .harbor button:disabled { opacity:.55; cursor:default; } #harborEngineStatus { margin-top:12px; }
+#edgeMusic { position:fixed; z-index:24; left:12px; bottom:100px; width:min(345px,calc(100vw - 24px)); padding:10px; background:#0b252d; color:#f7e7c2; border:1px solid #577266; border-radius:10px; }
+#edgeMusic header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+#edgeMusic a { color:#e8ca92; display:inline-block; margin-top:5px; }
+#edgeMusic iframe { display:block; width:100%; min-width:200px; height:200px; border:0; }
+@media(max-height:550px) { #edgeMusic { bottom:10px; } }
 </style>
 </head>
 <body>
@@ -245,6 +250,14 @@
 </aside>
 
 <div id="toast"></div>
+<aside id="edgeMusic" class="hidden" aria-labelledby="edgeMusicTitle">
+  <header>
+    <strong id="edgeMusicTitle">東南苦行山 · 殷正洋</strong>
+    <button type="button" id="closeEdgeMusic" data-en="Close">关闭</button>
+  </header>
+  <div id="edgeMusicVideo"></div>
+  <a href="https://www.youtube.com/watch?v=mua79Tj2pyg" target="_blank" rel="noopener noreferrer" data-en="Watch on YouTube">在 YouTube 上播放</a>
+</aside>
 
 <!-- 港口面板 -->
 <div id="portPanel" class="hidden">
@@ -967,7 +980,6 @@ function init(){
   }, { passive:false });
 
   function startVoyage(){
-    prepareEdgeAudio();
     document.getElementById('overlay').classList.add('hidden');
     started = true;
     beginCaptainVoyage();
@@ -2736,6 +2748,7 @@ function showMainPage(){
   flushCaptainVoyage();
   started = false;
   edgeEncounter = false;
+  closeEdgeMusic();
   if(edgeLand){ scene.remove(edgeLand); edgeLand=null; }
   waitingForSailingLogin = false;
   stopMultiplayer();
@@ -4029,7 +4042,6 @@ Object.assign(interfaceText,{
 
 const mapIslands = new Map();
 let islandBusy = false;
-let edgeAudio;
 let edgeLand;
 let edgeEncounter = false;
 let recruitedModel;
@@ -4241,27 +4253,22 @@ async function saveNation(event){
   finally { if(submit) submit.disabled=false; }
 }
 
-function prepareEdgeAudio(){
-  try {
-    edgeAudio ||= new AudioContext();
-    edgeAudio.resume().catch(()=>{});
-  } catch {}
+function openEdgeMusic(){
+  const video=document.createElement('iframe');
+  video.title='東南苦行山 · 殷正洋';
+  video.allow='autoplay; encrypted-media; picture-in-picture';
+  video.allowFullscreen=true;
+  video.referrerPolicy='strict-origin-when-cross-origin';
+  video.src='https://www.youtube.com/embed/mua79Tj2pyg?autoplay=1&playsinline=1';
+  byId('edgeMusicVideo').replaceChildren(video);
+  byId('edgeMusic').classList.remove('hidden');
 }
-function playEdgeCue(){
-  if(!edgeAudio || edgeAudio.state!=='running') return;
-  const start=edgeAudio.currentTime;
-  [196,233,262,294,262,233,196,147].forEach((frequency,i)=>{
-    const voice=edgeAudio.createOscillator(), gain=edgeAudio.createGain(), at=start+i*.32;
-    voice.type='triangle';
-    voice.frequency.value=frequency;
-    gain.gain.setValueAtTime(.0001,at);
-    gain.gain.exponentialRampToValueAtTime(.095,at+.04);
-    gain.gain.exponentialRampToValueAtTime(.0001,at+.37);
-    voice.connect(gain).connect(edgeAudio.destination);
-    voice.start(at);
-    voice.stop(at+.39);
-  });
+
+function closeEdgeMusic(){
+  byId('edgeMusic').classList.add('hidden');
+  byId('edgeMusicVideo').replaceChildren();
 }
+
 function sailWorldEdge(){
   const bounds=worldBounds();
   ship.position.x=Math.max(bounds.xMin-72,Math.min(bounds.xMax+72,ship.position.x));
@@ -4297,7 +4304,7 @@ function updateEdgeEncounter(){
   rival.dmg=9;
   pirates.push(rival);
   toast(label('🌊 海图之外：台湾球突然出现！','🌊 Beyond the chart: Taiwan Ball challenges you!'));
-  playEdgeCue();
+  openEdgeMusic();
 }
 function updateRecruit(){
   if(recruitedModel){ ship.remove(recruitedModel); recruitedModel=null; }
@@ -4307,6 +4314,7 @@ function updateRecruit(){
   ship.add(recruitedModel);
 }
 function initEmpire(){
+  byId('closeEdgeMusic').onclick=closeEdgeMusic;
   byId('exchangeMoney').onclick=exchangeMoney;
   byId('openNation').onclick=()=>{
     keys={};
